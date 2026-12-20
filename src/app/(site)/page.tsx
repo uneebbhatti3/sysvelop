@@ -6,12 +6,12 @@ import { Services } from "@/components/sections/services";
 import { Why } from "@/components/sections/why";
 import { Industries } from "@/components/sections/industries";
 import { Work } from "@/components/sections/work";
+import { Clients } from "@/components/sections/clients";
 import { Testimonials } from "@/components/sections/testimonials";
 import { Engagements } from "@/components/sections/engagements";
 import { Technologies } from "@/components/sections/technologies";
 import { Ticker } from "@/components/sections/ticker";
 import { Faq } from "@/components/sections/faq";
-import { Cta } from "@/components/sections/cta";
 
 export const metadata = pageMetadata({
   title: seo.title,
@@ -30,12 +30,12 @@ export default function Home() {
       <Services />
       <Industries />
       <Work />
+      <Clients />
       <Testimonials />
       <Engagements />
       <Technologies />
       <Ticker />
       <Faq />
-      <Cta />
     </>
   );
 }

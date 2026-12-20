@@ -62,6 +62,8 @@ export async function createCampaign(
       email: lead.email.toLowerCase(),
       name: lead.name,
       company_name: lead.companyName,
+      email_subject: lead.emailSubject ?? "",
+      email_content: lead.emailContent ?? "",
       unsubscribe_token: token(),
     }));
     await t`insert into campaign_recipients ${t(rows)} on conflict (campaign_id, email) do nothing`;
@@ -143,6 +145,8 @@ type Claimed = {
   email: string;
   name: string;
   company_name: string;
+  email_subject: string;
+  email_content: string;
   unsubscribe_token: string;
   attempts: number;
   subject: string;
@@ -222,11 +226,15 @@ export async function tick(sql: Sql, o: TickOptions): Promise<TickResult> {
       `;
       if (today >= o.dailyCap) return stop("cap");
 
-      const [{ wait }] = await sql<{ wait: number }[]>`
-        select greatest(0, coalesce(extract(epoch from next_send_at - now()) * 1000, 0))::int as wait from mail_state
-      `;
-      if (Date.now() - started + wait >= o.budgetMs) return stop("waiting");
-      if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
+      if (o.intervalSeconds > 0) {
+        const [{ wait }] = await sql<{ wait: number }[]>`
+          select greatest(0, coalesce(extract(epoch from next_send_at - now()) * 1000, 0))::int as wait from mail_state
+        `;
+        if (Date.now() - started + wait >= o.budgetMs) return stop("waiting");
+        if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
+      } else if (Date.now() - started >= o.budgetMs) {
+        return stop("waiting");
+      }
 
       if (!verified) {
         try {
@@ -251,7 +259,7 @@ export async function tick(sql: Sql, o: TickOptions): Promise<TickResult> {
           limit 1
           for update of r2 skip locked
         )
-        returning r.id, r.email, r.name, r.company_name, r.unsubscribe_token, r.attempts, c.subject, c.body
+        returning r.id, r.email, r.name, r.company_name, r.email_subject, r.email_content, r.unsubscribe_token, r.attempts, c.subject, c.body
       `;
       if (!row) return stop("idle");
 
@@ -265,7 +273,12 @@ export async function tick(sql: Sql, o: TickOptions): Promise<TickResult> {
       try {
         // A test message carries a dead unsubscribe link, so clicking it can't suppress the lead.
         const unsubscribeToken = o.redirectTo ? "test" : row.unsubscribe_token;
-        message = buildMessage(row, { name: row.name, companyName: row.company_name, email: row.email }, unsubscribeToken, o.sender);
+        message = buildMessage(
+          row,
+          { name: row.name, companyName: row.company_name, email: row.email, emailSubject: row.email_subject, emailContent: row.email_content },
+          unsubscribeToken,
+          o.sender,
+        );
         if (o.redirectTo) message.to.address = o.redirectTo;
       } catch (e) {
         await setRecipient(sql, row.id, "FAILED", errorText(e));

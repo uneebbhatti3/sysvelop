@@ -1,0 +1,32 @@
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import { connection } from "next/server";
+import { getEmployeeByToken } from "@/lib/hr";
+import { AppointmentLetterDocument } from "@/components/hr/letter-document";
+import { PrintButton } from "@/components/invoices/print-button";
+
+export async function generateMetadata({ params }: PageProps<"/hr/appointment/[token]">): Promise<Metadata> {
+  await connection();
+  const employee = await getEmployeeByToken((await params).token);
+  return {
+    title: employee ? `Appointment Order ${employee.appointmentNumber}` : "Appointment Order unavailable",
+    robots: { index: false, follow: false },
+  };
+}
+
+export default async function AppointmentLetterPage({ params }: PageProps<"/hr/appointment/[token]">) {
+  await connection();
+  const employee = await getEmployeeByToken((await params).token);
+  if (!employee) notFound();
+
+  return (
+    <main className="min-h-svh bg-muted/40 px-4 py-8 sm:py-12">
+      <div className="mx-auto flex w-full max-w-4xl flex-col gap-4">
+        <div className="flex justify-end print:hidden">
+          <PrintButton label="Download / Print PDF" />
+        </div>
+        <AppointmentLetterDocument employee={employee} className="rounded-lg border shadow-sm" />
+      </div>
+    </main>
+  );
+}

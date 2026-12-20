@@ -9,7 +9,7 @@ export async function POST(req: Request) {
   const parsed = uploadSchema.safeParse(await readJson(req));
   if (!parsed.success) return fail(422, "invalid", firstError(parsed.error));
   try {
-    const review = await reviewCsv(parsed.data.csv, parsed.data.mapping, parsed.data.includeEmailed);
+    const review = await reviewCsv(parsed.data.csv, parsed.data.mapping);
     return "error" in review ? fail(422, "invalid", review.error!) : ok(review);
   } catch {
     console.error("admin: preview_campaign_failed");

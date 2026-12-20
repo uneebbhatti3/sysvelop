@@ -13,7 +13,7 @@ export async function POST(req: Request) {
   const problems = sendingProblems();
   if (problems.length) return fail(409, "sending_off", problems.join(" "));
   try {
-    return ok(await runTick(4000, testMode() ? session.user.email : undefined));
+    return ok(await runTick(50_000, testMode() ? session.user.email : undefined));
   } catch {
     console.error("campaigns: test_run_failed");
     return serverError();

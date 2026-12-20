@@ -211,7 +211,7 @@ A short description of your business, what you want the system to do, and any ex
 - **Descriptor:** The digital systems behind growing businesses.
 - **Columns:** Services · Work · FAQ · Contact
 - **Contact email:** hello@sysvelop.com
-- **Phone:** +92 339 0115115 (dials +923390115115). Supplied by the owner, 12 December 2026. Shown in the footer, beside the contact form, in the JSON-LD `telephone`, and on invoices.
+- **Phone:** +92 300 949 0102 (dials +923009490102). Shown in the footer, beside the contact form, in the JSON-LD `telephone`, and on invoices.
 - **Copyright:** © {current year} Sysvelop. All rights reserved.
 - **Oversized background wordmark:** Sysvelop
 

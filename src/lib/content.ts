@@ -1,8 +1,9 @@
 import "server-only";
 import { cacheLife, cacheTag } from "next/cache";
+import type { Client } from "@/content/clients";
 import type { Project } from "@/content/projects";
 import { serviceList, type Service } from "@/content/services";
-import type { CaseStudyInput, ContentKind, ServiceInput } from "./content-schema";
+import type { CaseStudyInput, ClientInput, ContentKind, ServiceInput } from "./content-schema";
 import { db } from "./db";
 
 // Reads for dashboard-managed content. Public reads are cached, so pages stay static; every
@@ -72,11 +73,35 @@ export async function readProjects(): Promise<Project[]> {
   });
 }
 
+export async function readClients(): Promise<Client[]> {
+  "use cache";
+  cacheTag(contentTag("clients"));
+  const rows = await ifMigrated(
+    () => db()<{ id: string; data: ClientInput; logoId: string | null }[]>`
+      select id, data, logo_id as "logoId"
+      from clients where published order by position
+    `,
+  );
+  if (rows) cacheLife("hours");
+  else cacheLife("minutes");
+
+  return (rows ?? []).map(({ id, data, logoId }) => ({
+    id,
+    name: data.name,
+    industry: data.industry || undefined,
+    services: data.services || undefined,
+    summary: data.summary || undefined,
+    website: data.website || undefined,
+    logo: logoId ? { src: `/client-logo/${logoId}`, alt: data.logoAlt || `${data.name} logo` } : undefined,
+  }));
+}
+
 // Admin reads below: never cached. Callers must requireAdmin() first.
 
 type Row<T> = { id: string; published: boolean; version: number; data: T };
 export type CaseStudyRow = Row<CaseStudyInput> & { imageId: string | null };
 export type ServiceRow = Row<Omit<ServiceInput, "slug">> & { slug: string };
+export type ClientRow = Row<ClientInput> & { logoId: string | null };
 
 /** null means the tables don't exist yet. */
 export function listCaseStudies() {
@@ -91,5 +116,14 @@ export function listCaseStudies() {
 export function listServices() {
   return ifMigrated(
     () => db()<ServiceRow[]>`select id, slug, published, version, data from services order by position`,
+  );
+}
+
+/** null means the tables don't exist yet. */
+export function listClients() {
+  return ifMigrated(
+    () => db()<ClientRow[]>`
+      select id, published, version, data, logo_id as "logoId" from clients order by position
+    `,
   );
 }

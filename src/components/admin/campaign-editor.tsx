@@ -4,7 +4,7 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { callApi } from "@/lib/api-client";
-import { FIELDS, MAX_CSV_BYTES, MAX_ROWS, guessMapping, parseCsv, type Field as CsvField, type Lead, type Mapping, type Rejected } from "@/lib/campaign/csv";
+import { FIELDS, MAX_CSV_BYTES, MAX_ROWS, guessMapping, parseCsv, type Lead, type Mapping, type MappingField, type Rejected } from "@/lib/campaign/csv";
 import { PLACEHOLDERS, buildMessage, templateProblems, type Sender } from "@/lib/campaign/template";
 import {
   AlertDialog,
@@ -30,7 +30,13 @@ const API = "/api/admin/campaigns";
 const button = "h-11 px-4 md:h-9";
 const input = "h-11 bg-card md:h-9";
 const select = `${controlClass} h-11 md:h-9`;
-const LABELS: Record<CsvField, string> = { name: "Name", company_name: "Company name", email: "Email" };
+const LABELS: Record<MappingField, string> = {
+  name: "Name",
+  company_name: "Company name",
+  email: "Email",
+  email_subject: "Email subject (optional)",
+  email_content: "Email content (optional)",
+};
 const complete = (m: Mapping) => FIELDS.every((f) => m[f] >= 0);
 
 export function CampaignEditor({
@@ -50,8 +56,7 @@ export function CampaignEditor({
 }) {
   const router = useRouter();
   const [upload, setUpload] = React.useState<Upload | null>(null);
-  const [mapping, setMapping] = React.useState<Mapping>({ name: -1, company_name: -1, email: -1 });
-  const [includeEmailed, setIncludeEmailed] = React.useState(false);
+  const [mapping, setMapping] = React.useState<Mapping>({ name: -1, company_name: -1, email: -1, email_subject: -1, email_content: -1 });
   const [review, setReview] = React.useState<Review | null>(null);
   const [csvError, setCsvError] = React.useState("");
 
@@ -78,13 +83,13 @@ export function CampaignEditor({
   // Pages are hidden, not unmounted, on navigation: don't come back to an open dialog.
   React.useLayoutEffect(() => () => setRequestKey(null), []);
 
-  async function check(csv: string, map: Mapping, include: boolean) {
+  async function check(csv: string, map: Mapping) {
     const mine = ++latestCheck.current;
     setReview(null);
     setCsvError("");
     setSample(0);
     if (!complete(map)) return;
-    const result = await callApi<Review>(`${API}/preview`, "POST", { csv, mapping: map, includeEmailed: include });
+    const result = await callApi<Review>(`${API}/preview`, "POST", { csv, mapping: map });
     if (mine !== latestCheck.current) return; // a newer choice is already being checked
     if (result.ok) setReview(result.data);
     else setCsvError(result.message);
@@ -106,7 +111,7 @@ export function CampaignEditor({
       const map = guessMapping(headers);
       setUpload({ csv, headers });
       setMapping(map);
-      await check(csv, map, includeEmailed);
+      await check(csv, map);
     } catch (e) {
       setCsvError((e as Error).message);
     }
@@ -156,9 +161,23 @@ export function CampaignEditor({
 
   const leads = review?.valid ?? [];
   const lead = leads[Math.min(sample, leads.length - 1)];
-  const written = Boolean(subject.trim() || body.trim());
-  const faults = written ? templateProblems(subject, body) : [];
+  const withSubject = leads.filter((l) => Boolean(l.emailSubject)).length;
+  const allHaveSubject = leads.length > 0 && withSubject === leads.length;
+  const someHaveSubject = withSubject > 0 && !allHaveSubject;
+  const withContent = leads.filter((l) => Boolean(l.emailContent)).length;
+  const allHaveContent = leads.length > 0 && withContent === leads.length;
+  const someHaveContent = withContent > 0 && !allHaveContent;
+  const written = Boolean(subject.trim() || body.trim() || (allHaveSubject && allHaveContent));
+  const templateFaults = written ? templateProblems(subject, body, { subjectOptional: allHaveSubject, bodyOptional: allHaveContent }) : [];
+  const contentFaults = leads.flatMap((l) => {
+    if (!l.emailSubject && !l.emailContent) return [];
+    const rowSubject = l.emailSubject || subject.trim() || "x";
+    const rowBody = l.emailContent || body.trim() || "x";
+    return templateProblems(rowSubject, rowBody).map((msg) => `Row ${l.row}: ${msg}`);
+  });
+  const faults = [...templateFaults, ...contentFaults];
   const ready = written && !faults.length;
+  const canSaveTemplate = ready && Boolean(subject.trim() && body.trim());
   const preview =
     ready && lead
       ? buildMessage({ subject, body }, lead, "test", { ...sender, postalAddress: sender.postalAddress || "[Postal address not set yet]" })
@@ -168,7 +187,6 @@ export function CampaignEditor({
   const blocked = [
     !lead && "Upload a file with at least one row that can be sent.",
     !ready && "Finish the message.",
-    !proof && "Send a test of this message to yourself.",
     !name.trim() && "Name the campaign.",
     ...problems,
   ].filter((p): p is string => Boolean(p));
@@ -184,16 +202,15 @@ export function CampaignEditor({
 
   const start = () =>
     startTransition(async () => {
-      if (!upload || !proof || !requestKey) return;
+      if (!upload || !requestKey) return;
       const result = await callApi<{ id: string }>(API, "POST", {
         requestKey,
         name,
         csv: upload.csv,
         mapping,
-        includeEmailed,
         subject,
         body,
-        testProof: proof,
+        ...(proof ? { testProof: proof } : {}),
         consent,
       });
       setRequestKey(null);
@@ -217,7 +234,7 @@ export function CampaignEditor({
         </p>
       ) : null}
 
-      <Panel title="1. Recipients" hint={`A CSV or Excel (.xlsx) file with name, company name and email columns. Up to 1 MB and ${MAX_ROWS} rows. Only the first sheet is read.`} error={csvError}>
+      <Panel title="1. Recipients" hint={`A CSV or Excel (.xlsx) file with name, company name, email, and optional email subject and email content columns. Up to 1 MB and ${MAX_ROWS} rows. Only the first sheet is read.`} error={csvError}>
         <Field label="Lead file">
           {(props) => (
             <input
@@ -234,43 +251,35 @@ export function CampaignEditor({
         </Field>
         {upload ? (
           <>
-            <div className="grid gap-3 sm:grid-cols-3">
-              {FIELDS.map((f) => (
-                <Field key={f} label={`${LABELS[f]} column`}>
-                  {(props) => (
-                    <select
-                      {...props}
-                      className={select}
-                      value={mapping[f]}
-                      onChange={(e) => {
-                        const next = { ...mapping, [f]: Number(e.target.value) };
-                        setMapping(next);
-                        check(upload.csv, next, includeEmailed);
-                      }}
-                    >
-                      <option value={-1}>Choose…</option>
-                      {upload.headers.map((h, i) => (
-                        <option key={i} value={i}>
-                          {h || `Column ${i + 1}`}
-                        </option>
-                      ))}
-                    </select>
-                  )}
-                </Field>
-              ))}
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {([...FIELDS, "email_subject", "email_content"] as MappingField[]).map((f) => {
+                const optional = f === "email_subject" || f === "email_content";
+                const value = mapping[f] ?? -1;
+                return (
+                  <Field key={f} label={`${LABELS[f]} column`}>
+                    {(props) => (
+                      <select
+                        {...props}
+                        className={select}
+                        value={value}
+                        onChange={(e) => {
+                          const next = { ...mapping, [f]: Number(e.target.value) };
+                          setMapping(next);
+                          check(upload.csv, next);
+                        }}
+                      >
+                        <option value={-1}>{optional ? (f === "email_subject" ? "None (use subject below)" : "None (use message below)") : "Choose…"}</option>
+                        {upload.headers.map((h, i) => (
+                          <option key={i} value={i}>
+                            {h || `Column ${i + 1}`}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </Field>
+                );
+              })}
             </div>
-            <label className="flex min-h-11 items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                className="size-4"
-                checked={includeEmailed}
-                onChange={(e) => {
-                  setIncludeEmailed(e.target.checked);
-                  check(upload.csv, mapping, e.target.checked);
-                }}
-              />
-              Include people already emailed by an earlier campaign
-            </label>
           </>
         ) : null}
         {review ? (
@@ -285,6 +294,11 @@ export function CampaignEditor({
       </Panel>
 
       <Panel title="2. Message" hint="Plain text. The unsubscribe link and postal address are added under it.">
+        {allHaveSubject && allHaveContent ? (
+          <p role="status" className="rounded-md border bg-muted/40 p-3 text-sm">
+            Using each recipient&apos;s subject and email content from the uploaded file ({leads.length} of {leads.length} rows). You don&apos;t need to fill in Subject or Message below.
+          </p>
+        ) : null}
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Saved templates">
             {(props) => (
@@ -310,7 +324,16 @@ export function CampaignEditor({
             </Button>
           ))}
         </div>
-        <Field label="Subject">
+        <Field
+          label={allHaveSubject ? "Subject (optional — using lead file)" : someHaveSubject ? "Fallback subject" : "Subject"}
+          hint={
+            allHaveSubject
+              ? `Auto-fetched subject for all ${withSubject} recipients from the uploaded file. Leave blank unless you want a fallback.`
+              : someHaveSubject
+                ? `${withSubject} of ${leads.length} recipients have a subject in the file. This subject will be used for the remaining ${leads.length - withSubject}.`
+                : undefined
+          }
+        >
           {(props) => (
             <Input
               {...props}
@@ -323,7 +346,16 @@ export function CampaignEditor({
             />
           )}
         </Field>
-        <Field label="Message">
+        <Field
+          label={allHaveContent ? "Message (optional — using lead file content)" : someHaveContent ? "Fallback message" : "Message"}
+          hint={
+            allHaveContent
+              ? `Auto-fetched email content for all ${withContent} recipients from the uploaded file. Leave blank unless you want a fallback.`
+              : someHaveContent
+                ? `${withContent} of ${leads.length} recipients have email content in the file. This message will be sent to the remaining ${leads.length - withContent}.`
+                : undefined
+          }
+        >
           {(props) => (
             <textarea
               {...props}
@@ -346,11 +378,11 @@ export function CampaignEditor({
         ) : null}
         <div className="flex flex-wrap gap-2">
           {templateId ? (
-            <Button type="button" variant="outline" className={button} disabled={pending || !ready} onClick={() => saveTemplate(false)}>
+            <Button type="button" variant="outline" className={button} disabled={pending || !canSaveTemplate} onClick={() => saveTemplate(false)}>
               Update template
             </Button>
           ) : null}
-          <Button type="button" variant="outline" className={button} disabled={pending || !ready || !templateName.trim()} onClick={() => saveTemplate(true)}>
+          <Button type="button" variant="outline" className={button} disabled={pending || !canSaveTemplate || !templateName.trim()} onClick={() => saveTemplate(true)}>
             Save as new template
           </Button>
           {templateId ? (
@@ -375,12 +407,21 @@ export function CampaignEditor({
                 <Button type="button" variant="outline" className={button} disabled={sample >= leads.length - 1} onClick={() => setSample(sample + 1)}>
                   Next
                 </Button>
+                {lead?.emailSubject || lead?.emailContent ? (
+                  <span className="text-xs text-muted-foreground">
+                    Using {lead.emailSubject && lead.emailContent ? "subject & content" : lead.emailSubject ? "subject" : "content"} from file
+                  </span>
+                ) : null}
               </div>
+            ) : lead?.emailSubject || lead?.emailContent ? (
+              <p className="text-xs text-muted-foreground">
+                Using {lead.emailSubject && lead.emailContent ? "subject & content" : lead.emailSubject ? "subject" : "content"} from file
+              </p>
             ) : null}
             <Sample message={preview} />
           </>
         ) : (
-          <p className="text-sm text-muted-foreground">Upload a file and write a message to see it here.</p>
+          <p className="text-sm text-muted-foreground">Upload a file and write a message (or include an email content column) to see it here.</p>
         )}
       </Panel>
 
@@ -460,6 +501,8 @@ function Sample({ message }: { message: ReturnType<typeof buildMessage> }) {
 
 function Rows({ title, rows }: { title: string; rows: (Lead | Rejected)[] }) {
   const rejected = "reason" in rows[0];
+  const hasSubject = rows.some((r) => Boolean(r.emailSubject));
+  const hasContent = rows.some((r) => Boolean(r.emailContent));
   return (
     <details open={rejected} className="text-sm">
       <summary className="min-h-11 cursor-pointer content-center font-medium md:min-h-9">
@@ -474,6 +517,8 @@ function Rows({ title, rows }: { title: string; rows: (Lead | Rejected)[] }) {
               <TableHead>Name</TableHead>
               <TableHead>Company</TableHead>
               <TableHead>Email</TableHead>
+              {hasSubject ? <TableHead>Subject</TableHead> : null}
+              {hasContent ? <TableHead>Email content</TableHead> : null}
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -484,6 +529,16 @@ function Rows({ title, rows }: { title: string; rows: (Lead | Rejected)[] }) {
                 <TableCell>{r.name}</TableCell>
                 <TableCell>{r.companyName}</TableCell>
                 <TableCell>{r.email}</TableCell>
+                {hasSubject ? (
+                  <TableCell className="max-w-56 truncate text-muted-foreground" title={r.emailSubject ?? ""}>
+                    {r.emailSubject || "—"}
+                  </TableCell>
+                ) : null}
+                {hasContent ? (
+                  <TableCell className="max-w-72 truncate text-muted-foreground" title={r.emailContent ?? ""}>
+                    {r.emailContent || "—"}
+                  </TableCell>
+                ) : null}
               </TableRow>
             ))}
           </TableBody>

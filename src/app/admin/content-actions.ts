@@ -10,11 +10,14 @@ import {
   LIMITS,
   caseStudyDraft,
   caseStudyPublishErrors,
+  clientDraft,
+  clientPublishErrors,
   contentKinds,
   fieldErrors,
   serviceDraft,
   servicePublishErrors,
   type CaseStudyInput,
+  type ClientInput,
   type ContentKind,
   type FieldErrors,
   type ServiceInput,
@@ -37,7 +40,7 @@ const CONFLICT = {
 
 const invalidFields = (errors: FieldErrors) => ({ ok: false, message: "Fix the highlighted fields.", errors }) as const;
 
-const tables = { "case-studies": "case_studies", services: "services" } as const;
+const tables = { "case-studies": "case_studies", services: "services", clients: "clients" } as const;
 const recordId = z.string().regex(ID_PATTERN);
 const target = z.object({ kind: z.enum(contentKinds), id: recordId });
 // No id means create. An edit must say which version it was based on.
@@ -155,6 +158,79 @@ export async function saveService(meta: z.input<typeof saveMeta>, input: Service
   return changed("services");
 }
 
+/** Detects PNG, JPEG, or WebP from magic bytes so untrusted uploads can't smuggle SVG/HTML. */
+function detectImageType(bytes: Buffer): "image/png" | "image/jpeg" | "image/webp" | null {
+  if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return "image/png";
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "image/jpeg";
+  if (bytes.length >= 12 && bytes.subarray(0, 4).toString("ascii") === "RIFF" && bytes.subarray(8, 12).toString("ascii") === "WEBP") {
+    return "image/webp";
+  }
+  return null;
+}
+
+export async function saveClient(
+  meta: z.input<typeof saveMeta>,
+  input: ClientInput,
+  logo: FormData | "remove" | null,
+): Promise<ContentResult> {
+  await requireAdmin();
+  const m = saveMeta.safeParse(meta);
+  if (!m.success) return INVALID;
+  const parsed = clientDraft.safeParse(input);
+  if (!parsed.success) return invalidFields(fieldErrors(parsed.error));
+  const { id, version, published } = m.data;
+  const data = parsed.data;
+
+  // undefined = keep the current logo, null = remove it.
+  let next: { bytes: Buffer; id: string; type: string } | null | undefined;
+  if (logo === "remove") next = null;
+  else if (logo instanceof FormData) {
+    const file = logo.get("logo");
+    if (!(file instanceof Blob) || file.size > LIMITS.imageBytes) return invalidFields({ logo: "That logo is too large." });
+    const bytes = Buffer.from(await file.arrayBuffer());
+    const type = detectImageType(bytes);
+    if (!type) return invalidFields({ logo: "Use a PNG, JPEG, or WebP logo." });
+    next = { bytes, id: randomUUID(), type };
+  } else if (logo !== null) return INVALID;
+
+  if (published) {
+    const errors = clientPublishErrors(data);
+    if (Object.keys(errors).length) return invalidFields(errors);
+  }
+
+  try {
+    const result = await db().begin(async (tx): Promise<ContentResult> => {
+      if (id) {
+        const [row] = await tx<{ version: number }[]>`select version from clients where id = ${id} for update`;
+        if (!row || row.version !== version) return CONFLICT;
+      }
+
+      const json = tx.json(data);
+      const [saved] = id
+        ? await tx<{ id: string }[]>`
+            update clients set data = ${json}, published = ${published}, version = version + 1, updated_at = now()
+            where id = ${id} returning id
+          `
+        : await tx<{ id: string }[]>`
+            insert into clients (id, data, published) values (${newId()}, ${json}, ${published}) returning id
+          `;
+
+      if (next !== undefined) {
+        await tx`
+          update clients set logo = ${next?.bytes ?? null}, logo_id = ${next?.id ?? null}, logo_type = ${next?.type ?? null}
+          where id = ${saved.id}
+        `;
+      }
+      return { ok: true };
+    });
+    if (!result.ok) return result;
+  } catch {
+    console.error("admin: save_client_failed");
+    return FAILED;
+  }
+  return changed("clients");
+}
+
 export async function setPublished(kind: ContentKind, id: string, published: boolean): Promise<ContentResult> {
   await requireAdmin();
   const parsed = target.extend({ published: z.boolean() }).safeParse({ kind, id, published });
@@ -171,6 +247,9 @@ export async function setPublished(kind: ContentKind, id: string, published: boo
         if (t.kind === "services") {
           const item = serviceDraft.safeParse({ ...row.data, slug: row.slug });
           errors = item.success ? servicePublishErrors(item.data) : fieldErrors(item.error);
+        } else if (t.kind === "clients") {
+          const item = clientDraft.safeParse(row.data);
+          errors = item.success ? clientPublishErrors(item.data) : fieldErrors(item.error);
         } else {
           const item = caseStudyDraft.safeParse(row.data);
           errors = item.success ? caseStudyPublishErrors(item.data, row.image_id !== null) : fieldErrors(item.error);

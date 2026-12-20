@@ -5,6 +5,8 @@ import { redirect, unstable_rethrow } from "next/navigation";
 import { betterAuth } from "better-auth";
 import { nextCookies } from "better-auth/next-js";
 import { authOptions } from "./auth-config";
+import { hasPermission } from "./rbac";
+import type { Permission } from "./rbac-schema";
 
 // Better Auth runs server-side only, through server actions (src/app/admin/actions.ts).
 // Sessions live in Postgres; signing out deletes the row, so a copied cookie stops working.
@@ -50,5 +52,12 @@ export async function getSession() {
 export async function requireAdmin() {
   const session = await getSession();
   if (!session) redirect("/admin/login");
+  return session;
+}
+
+/** Signed in and holding a specific permission. */
+export async function requirePermission(permission: Permission) {
+  const session = await requireAdmin();
+  if (!(await hasPermission(session.user.id, permission))) redirect("/admin");
   return session;
 }

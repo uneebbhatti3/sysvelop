@@ -1,6 +1,8 @@
 import "server-only";
 import { NextResponse } from "next/server";
 import { getSession } from "./auth";
+import { hasPermission } from "./rbac";
+import type { Permission } from "./rbac-schema";
 import type { FieldErrors } from "./careers-schema";
 
 // Route Handler conventions (task.md, Task 0 §0.3). Errors are { error: { code, message, fields? } }.
@@ -38,10 +40,13 @@ export function sameOrigin(req: Request) {
 const SAFE_METHODS = new Set(["GET", "HEAD"]);
 
 /** For /api/admin/*: null when the request may go ahead, otherwise the error response to send. */
-export async function adminGuard(req: Request) {
+export async function adminGuard(req: Request, permission?: Permission) {
   if (!SAFE_METHODS.has(req.method) && !sameOrigin(req)) return fail(403, "forbidden", "Cross-site request refused.");
   const session = await getSession();
   if (!session) return fail(401, "unauthorized", "Sign in again.");
+  if (permission && !(await hasPermission(session.user.id, permission))) {
+    return fail(403, "forbidden", "Your role does not have permission for this action.");
+  }
   return null;
 }
 

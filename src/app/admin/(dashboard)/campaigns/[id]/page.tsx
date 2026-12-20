@@ -20,7 +20,7 @@ export default function CampaignPage({ params }: PageProps<"/admin/campaigns/[id
   );
 }
 
-type Recipient = { id: string; name: string; company_name: string; email: string; status: RecipientStatus; error: string; updated_at: Date };
+type Recipient = { id: string; name: string; company_name: string; email: string; email_subject: string; email_content: string; status: RecipientStatus; error: string; updated_at: Date };
 
 async function Campaign({ params }: Pick<PageProps<"/admin/campaigns/[id]">, "params">) {
   await requireAdmin();
@@ -35,7 +35,7 @@ async function Campaign({ params }: Pick<PageProps<"/admin/campaigns/[id]">, "pa
     `;
     // shortcut: the whole list on one page; a campaign holds 2,000 rows at most.
     const recipients = await sql<Recipient[]>`
-      select id, name, company_name, email, status::text as status, error, updated_at
+      select id, name, company_name, email, email_subject, email_content, status::text as status, error, updated_at
       from campaign_recipients where campaign_id = ${id} order by position
     `;
     return { campaign, recipients };
@@ -66,7 +66,7 @@ async function Campaign({ params }: Pick<PageProps<"/admin/campaigns/[id]">, "pa
         {isTest ? <p className="text-sm text-muted-foreground">Test campaign: every email goes to you, not to the leads.</p> : null}
         {runHere && campaign.status === "SENDING" ? (
           <p className="text-sm text-muted-foreground">
-            Keep this page open while it sends. Anything over the daily limit of {mailSettings().dailyCap} goes when you open it again the next day.
+            Sending in the background — you can safely leave or close this page. Anything over the daily limit of {mailSettings().dailyCap} goes the next day.
           </p>
         ) : null}
         {campaign.note ? (
@@ -88,8 +88,16 @@ async function Campaign({ params }: Pick<PageProps<"/admin/campaigns/[id]">, "pa
 
       <details className="rounded-lg border bg-card p-4 text-sm">
         <summary className="cursor-pointer font-medium">Message</summary>
-        <p className="mt-3 font-medium break-words">{campaign.subject}</p>
-        <p className="mt-2 break-words whitespace-pre-wrap">{campaign.body}</p>
+        {campaign.subject ? (
+          <p className="mt-3 font-medium break-words">{campaign.subject}</p>
+        ) : (
+          <p className="mt-3 text-muted-foreground">Each recipient uses their own subject from the uploaded lead file.</p>
+        )}
+        {campaign.body ? (
+          <p className="mt-2 break-words whitespace-pre-wrap">{campaign.body}</p>
+        ) : (
+          <p className="mt-2 text-muted-foreground">Each recipient uses their own email content from the uploaded lead file.</p>
+        )}
       </details>
 
       <div className="overflow-hidden rounded-lg border bg-card">
@@ -107,6 +115,13 @@ async function Campaign({ params }: Pick<PageProps<"/admin/campaigns/[id]">, "pa
                 <TableCell className="max-w-72 break-words whitespace-normal">
                   <span className="font-medium">{r.name}</span>, {r.company_name}
                   <p className="text-xs text-muted-foreground">{r.email}</p>
+                  {r.email_subject || r.email_content ? (
+                    <details className="mt-1 text-xs text-muted-foreground">
+                      <summary className="cursor-pointer hover:underline">Custom email</summary>
+                      {r.email_subject ? <p className="mt-1 font-medium text-foreground">{r.email_subject}</p> : null}
+                      {r.email_content ? <p className="mt-1 whitespace-pre-wrap text-foreground">{r.email_content}</p> : null}
+                    </details>
+                  ) : null}
                   {r.error ? <p className="text-xs text-destructive">{r.error}</p> : null}
                 </TableCell>
                 <TableCell>

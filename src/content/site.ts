@@ -12,7 +12,7 @@ export const site = {
   contactEmail: "hello@sysvelop.com",
   // Supplied by the owner (12 December 2026). Shown in the footer, the contact section, the
   // JSON-LD and on invoices.
-  phone: { display: "+92 339 0115115", href: "tel:+923390115115", e164: "+923390115115" },
+  phone: { display: "+92 300 949 0102", href: "tel:+923009490102", e164: "+923009490102" },
   // Supplied by the owner. Each renders as an icon link in the footer and as sameAs in JSON-LD.
   socials: [
     { name: "Instagram", href: "https://www.instagram.com/sysvelop/" },
@@ -25,14 +25,14 @@ export type NavLink = { label: string; href: string; requiresWork?: boolean };
 export const nav = {
   links: [
     { label: "Services", href: "/services" },
+    { label: "Clients", href: "/clients" },
     { label: "Industries", href: "/#industries" },
     { label: "Engagements", href: "/#engagements" },
     { label: "Work", href: "/#work", requiresWork: true },
     { label: "FAQ", href: "/#faq" },
-    // Every page ends with the contact section, so the in-page anchor always resolves.
-    { label: "Contact", href: "#contact" },
+    { label: "Contact", href: "/contact" },
   ] satisfies NavLink[],
-  cta: { label: "Start a project", href: "#contact" },
+  cta: { label: "Start a project", href: "/contact" },
 };
 
 // TODO(owner): UI labels below are not in docs/CONTENT.md and need approval.
@@ -51,7 +51,7 @@ export const hero = {
   headline: "The digital systems behind growing businesses.",
   subheading:
     "Websites, apps, and AI automation for small businesses: fast to load, simple to book, and engineered to run without constant attention.",
-  primary: { label: "Start a project", href: "#contact" },
+  primary: { label: "Start a project", href: "/contact" },
   secondary: { label: "See our work", href: "#work" },
   // TODO(owner): PROPOSED copy (docs/CONTENT.md §1), awaiting approval.
   indexLabel: "What we build",
@@ -157,7 +157,7 @@ export const engagements = {
     },
   ],
   bestForLabel: "Best for",
-  cta: { label: "Discuss your project", href: "#contact" },
+  cta: { label: "Discuss your project", href: "/contact" },
 } as const;
 
 // Stack supplied by the owner (Nov 2026). "Tools" extras beyond Docker and GitHub were

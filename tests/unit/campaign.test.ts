@@ -26,7 +26,14 @@ test("CSV: BOM, quoted commas, doubled quotes, line breaks in quotes, CRLF", () 
 });
 
 test("CSV: column guessing, blank rows and every rejection reason", () => {
-  assert.deepEqual(guessMapping(["E-mail Address", "Company", "Full Name"]), { name: 2, company_name: 1, email: 0 });
+  assert.deepEqual(guessMapping(["E-mail Address", "Company", "Full Name"]), { name: 2, company_name: 1, email: 0, email_subject: -1, email_content: -1 });
+  assert.deepEqual(guessMapping(["Name", "Company Name", "Email", "Email Subject", "Email Content"]), {
+    name: 0,
+    company_name: 1,
+    email: 2,
+    email_subject: 3,
+    email_content: 4,
+  });
   const rows = parseCsv(
     [
       "name,company_name,email",
@@ -64,6 +71,33 @@ test("message: HTML is escaped, no header injection, plain text and unsubscribe 
   const list = m.headers["List-Unsubscribe"] as { value: string };
   assert.equal(list.value, "<https://example.test/api/unsubscribe/tok>, <mailto:hello@sysvelop.com?subject=unsubscribe>");
   assert.equal(m.headers["List-Unsubscribe-Post"], "List-Unsubscribe=One-Click");
+});
+
+test("CSV & message: optional email_subject and email_content columns override campaign template per lead", () => {
+  const rows = parseCsv(
+    [
+      "Name,Company Name,Email,Email Subject,Email Content",
+      'Ali,Acme,ali@acme.co,Pitch for {{company_name}},"Hi {{name}},\n\nCustom pitch for {{company_name}}."',
+      "Sara,Beta,sara@beta.co,,",
+    ].join("\n"),
+  );
+  const map = guessMapping(rows[0]);
+  assert.equal(map.email_subject, 3);
+  assert.equal(map.email_content, 4);
+  const { valid, rejected } = checkLeads(rows, map);
+  assert.equal(rejected.length, 0);
+  assert.equal(valid[0].emailSubject, "Pitch for {{company_name}}");
+  assert.equal(valid[0].emailContent, "Hi {{name}},\n\nCustom pitch for {{company_name}}.");
+  assert.equal(valid[1].emailSubject, undefined);
+  assert.equal(valid[1].emailContent, undefined);
+
+  assert.deepEqual(templateProblems("", "", { subjectOptional: true, bodyOptional: true }), []);
+  const customMsg = buildMessage({ subject: "", body: "" }, valid[0], "tok1", sender);
+  assert.equal(customMsg.subject, "Pitch for Acme");
+  assert.ok(customMsg.text.includes("Hi Ali,\n\nCustom pitch for Acme."));
+  const fallbackMsg = buildMessage({ subject: "Hello {{name}}", body: "Fallback for {{company_name}}" }, valid[1], "tok2", sender);
+  assert.equal(fallbackMsg.subject, "Hello Sara");
+  assert.ok(fallbackMsg.text.includes("Fallback for Beta"));
 });
 
 /** A minimal zip: enough of the format for the reader, with deflated entries like Excel writes. */
@@ -125,6 +159,8 @@ describe("sending", { skip: reachable ? false : "No local Postgres: run npm run 
   before(async () => {
     await admin.unsafe(`create schema ${schema}`);
     await sql.unsafe(readFileSync("prisma/migrations/20261215000000_email_campaigns/migration.sql", "utf8"));
+    await sql.unsafe(readFileSync("prisma/migrations/20261220154500_recipient_email_content/migration.sql", "utf8"));
+    await sql.unsafe(readFileSync("prisma/migrations/20261220155200_recipient_email_subject/migration.sql", "utf8"));
   });
   after(async () => {
     await sql.end();

@@ -4,7 +4,7 @@ import rules from "../../copy-rules.json";
 // Dashboard-managed content. Shared by the admin forms (instant feedback) and the server
 // actions (the real check). Drafts only need a name; publishing needs complete, on-rules copy.
 
-export const contentKinds = ["case-studies", "services"] as const;
+export const contentKinds = ["case-studies", "services", "clients"] as const;
 export type ContentKind = (typeof contentKinds)[number];
 
 export const projectKinds = ["Client project", "Studio project"] as const;
@@ -74,8 +74,27 @@ export const serviceDraft = z.object({
   related: z.array(serviceSlug).max(LIMITS.related, `Choose ${LIMITS.related} or fewer.`),
 });
 
+export const clientDraft = z.object({
+  name: line(LIMITS.name).pipe(z.string().min(1, "Enter a client name.")),
+  industry: line(LIMITS.title),
+  services: line(120),
+  summary: line(LIMITS.summary),
+  website: line(LIMITS.url).pipe(
+    z.union([
+      z.literal(""),
+      z.url({
+        protocol: /^https?$/,
+        hostname: z.regexes.domain,
+        error: "Enter a full address starting with https://",
+      }),
+    ]),
+  ),
+  logoAlt: line(LIMITS.alt),
+});
+
 export type CaseStudyInput = z.output<typeof caseStudyDraft>;
 export type ServiceInput = z.output<typeof serviceDraft>;
+export type ClientInput = z.output<typeof clientDraft>;
 
 /** Field path ("included.0.title") to message. */
 export type FieldErrors = Record<string, string>;
@@ -148,5 +167,15 @@ export function servicePublishErrors(s: ServiceInput): FieldErrors {
   if (!s.fit.length) add("fit", "Add at least one line to publish.");
   s.fit.forEach((text, i) => copy(`fit.${i}`, text));
   unique("fit.*", s.fit);
+  return errors;
+}
+
+export function clientPublishErrors(c: ClientInput): FieldErrors {
+  const { errors, copy } = checker();
+  copy("name", c.name, c.name);
+  if (c.industry) copy("industry", c.industry, c.name);
+  if (c.services) copy("services", c.services, c.name);
+  if (c.summary) copy("summary", c.summary, c.name);
+  if (c.logoAlt) copy("logoAlt", c.logoAlt, c.name);
   return errors;
 }

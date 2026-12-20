@@ -9,6 +9,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const paths = [
     "/",
     "/services",
+    "/clients",
+    "/contact",
     "/careers",
     "/workplace-policy",
     ...(await readServices()).map((s) => serviceHref(s.slug)),

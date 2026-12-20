@@ -1,22 +1,35 @@
 import { z } from "zod";
 import { adminGuard, fail, ok, readJson, serverError } from "@/lib/api";
 import { getSession } from "@/lib/auth";
+import { oneLine } from "@/lib/campaign/csv";
 import { createMailer } from "@/lib/campaign/mailer";
-import { firstError, messageSchema } from "@/lib/campaign/schema";
+import { campaignMessageSchema, firstError } from "@/lib/campaign/schema";
 import { mailSettings, testProof } from "@/lib/campaign/server";
-import { buildMessage } from "@/lib/campaign/template";
+import { buildMessage, templateProblems } from "@/lib/campaign/template";
 
-const sample = z.object({ name: z.string().trim().min(1).max(100), companyName: z.string().trim().min(1).max(120) });
+const sample = z.object({
+  name: z.string().trim().min(1).max(100),
+  companyName: z.string().trim().min(1).max(120),
+  emailSubject: z.string().transform(oneLine).pipe(z.string().max(200)).optional(),
+  emailContent: z.string().trim().max(10_000).optional(),
+});
 
 /** Sends one copy to the signed-in admin's own address, never to a lead. */
 export async function POST(req: Request) {
   const denied = await adminGuard(req);
   if (denied) return denied;
   const raw = (await readJson(req)) as { subject?: unknown; body?: unknown; lead?: unknown } | undefined;
-  const message = messageSchema.safeParse(raw);
-  if (!message.success) return fail(422, "invalid", firstError(message.error));
   const lead = sample.safeParse(raw?.lead);
   if (!lead.success) return fail(422, "invalid", "Upload a file first, so the test has a real name and company.");
+  const message = campaignMessageSchema({
+    subjectOptional: Boolean(lead.data.emailSubject),
+    bodyOptional: Boolean(lead.data.emailContent),
+  }).safeParse(raw);
+  if (!message.success) return fail(422, "invalid", firstError(message.error));
+  const effectiveSubject = lead.data.emailSubject || message.data.subject;
+  const effectiveBody = lead.data.emailContent || message.data.body;
+  const contentFaults = templateProblems(effectiveSubject, effectiveBody);
+  if (contentFaults.length) return fail(422, "invalid", contentFaults[0]);
 
   const session = await getSession();
   if (!session) return fail(401, "unauthorized", "Sign in again.");

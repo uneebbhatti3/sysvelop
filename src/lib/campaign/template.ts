@@ -10,10 +10,14 @@ const TOKEN = /\{\{\s*([^{}]*?)\s*\}\}/g;
 const known = (key: string) => (PLACEHOLDERS as readonly string[]).includes(key);
 
 /** Why the template can't be sent. Empty means it can. */
-export function templateProblems(subject: string, body: string): string[] {
+export function templateProblems(
+  subject: string,
+  body: string,
+  { subjectOptional = false, bodyOptional = false }: { subjectOptional?: boolean; bodyOptional?: boolean } = {},
+): string[] {
   const problems: string[] = [];
-  if (!subject.trim()) problems.push("Write a subject.");
-  if (!body.trim()) problems.push("Write a message.");
+  if (!subjectOptional && !subject.trim()) problems.push("Write a subject.");
+  if (!bodyOptional && !body.trim()) problems.push("Write a message.");
   for (const text of [subject, body]) {
     for (const [, key] of text.matchAll(TOKEN)) if (!known(key)) problems.push(`Unknown placeholder {{${key}}}.`);
     if (/\{\{|\}\}/.test(text.replace(TOKEN, ""))) problems.push("A placeholder is missing a bracket.");
@@ -47,14 +51,19 @@ export type Message = {
 /** One message for one person. `token` identifies them in the unsubscribe links. */
 export function buildMessage(
   template: { subject: string; body: string },
-  lead: Values & { email: string },
+  lead: Values & { email: string; emailSubject?: string; emailContent?: string },
   token: string,
   sender: Sender,
 ): Message {
   const base = sender.siteUrl.replace(/\/$/, "");
   const link = `${base}/unsubscribe/${token}`;
+  // Per-lead subject and email content override the campaign template when provided.
+  const rawSubject = lead.emailSubject?.trim() ? lead.emailSubject : template.subject;
+  if (!rawSubject.trim()) throw new Error("No subject for this recipient.");
+  const rawBody = lead.emailContent?.trim() ? lead.emailContent : template.body;
+  if (!rawBody.trim()) throw new Error("No message content for this recipient.");
   // The body is plain text; the HTML version is made from it, with everything escaped.
-  const body = render(template.body.replace(/\r\n?/g, "\n"), lead).trim();
+  const body = render(rawBody.replace(/\r\n?/g, "\n"), lead).trim();
   const text = [body, "", "--", `${emailCopy.footer} ${link}`, sender.postalAddress].join("\n").trim();
   const paragraphs = body
     .split(/\n{2,}/)
@@ -65,7 +74,7 @@ export function buildMessage(
   return {
     from: { name: "Sysvelop", address: sender.from },
     to: { name: oneLine(lead.name), address: lead.email },
-    subject: oneLine(render(template.subject, lead)),
+    subject: oneLine(render(rawSubject, lead)),
     text,
     html: `<!doctype html><html><body style="font-family:Arial,sans-serif;line-height:1.5">${paragraphs}${footer}</body></html>`,
     headers: {

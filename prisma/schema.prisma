@@ -40,6 +40,18 @@ model case_studies {
   image_height Int?
 }
 
+model clients {
+  id         String   @id @default(cuid())
+  published  Boolean  @default(false)
+  position   Int      @default(autoincrement())
+  version    Int      @default(0)
+  updated_at DateTime @default(now()) @db.Timestamptz(6)
+  data       Json
+  logo       Bytes?
+  logo_id    String?  @unique @db.Uuid
+  logo_type  String?  @db.VarChar(40)
+}
+
 model content_seeds {
   key        String   @id
   applied_at DateTime @default(now()) @db.Timestamptz(6)
@@ -117,10 +129,27 @@ model user {
   email         String    @unique
   emailVerified Boolean
   image         String?
-  createdAt     DateTime  @default(now()) @db.Timestamptz(6)
-  updatedAt     DateTime  @default(now()) @db.Timestamptz(6)
+  roleId        String?    @map("role_id")
+  role          AdminRole? @relation(fields: [roleId], references: [id], onDelete: SetNull)
+  createdAt     DateTime   @default(now()) @db.Timestamptz(6)
+  updatedAt     DateTime   @default(now()) @db.Timestamptz(6)
   account       account[]
   session       session[]
+
+  @@index([roleId])
+}
+
+model AdminRole {
+  id          String   @id @default(cuid())
+  name        String   @unique @db.VarChar(60)
+  description String   @default("") @db.VarChar(240)
+  permissions String[]
+  isSystem    Boolean  @default(false) @map("is_system")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  users       user[]
+
+  @@map("admin_roles")
 }
 
 model verification {
@@ -326,6 +355,8 @@ model CampaignRecipient {
   email            String          @db.VarChar(254)
   name             String          @db.VarChar(100)
   companyName      String          @map("company_name") @db.VarChar(120)
+  emailSubject     String          @default("") @map("email_subject") @db.VarChar(200)
+  emailContent     String          @default("") @map("email_content")
   status           RecipientStatus @default(PENDING)
   error            String          @default("")
   attempts         Int             @default(0)
@@ -356,4 +387,113 @@ model MailState {
   errors      Int       @default(0)
 
   @@map("mail_state")
+}
+
+// HR module (/admin/hr): employees (staff, engineers, internees, commission-based per order),
+// auto-generated Job Appointment Orders, and e-signable Job Offer Letters.
+
+enum EmployeeCategory {
+  STAFF
+  ENGINEER
+  INTERN
+  COMMISSION
+
+  @@map("employee_category")
+}
+
+enum EmployeeStatus {
+  ACTIVE
+  ON_LEAVE
+  TERMINATED
+
+  @@map("employee_status")
+}
+
+enum CompensationType {
+  MONTHLY_SALARY
+  STIPEND
+  COMMISSION_PER_ORDER
+  HYBRID
+
+  @@map("compensation_type")
+}
+
+enum OfferStatus {
+  DRAFT
+  SENT
+  SIGNED
+  CONVERTED
+  DECLINED
+
+  @@map("offer_status")
+}
+
+model Employee {
+  id                  String           @id @default(cuid())
+  employeeCode        String           @unique @map("employee_code") @db.VarChar(40)
+  fullName            String           @map("full_name") @db.VarChar(120)
+  email               String           @db.VarChar(254)
+  phone               String           @default("") @db.VarChar(40)
+  cnicOrId            String           @default("") @map("cnic_or_id") @db.VarChar(60)
+  address             String           @default("") @db.VarChar(400)
+  designation         String           @db.VarChar(120)
+  department          String           @default("") @db.VarChar(80)
+  category            EmployeeCategory
+  workMode            String           @default("Remote") @map("work_mode") @db.VarChar(40)
+  compensationType    CompensationType @map("compensation_type")
+  salaryAmount        String           @default("") @map("salary_amount") @db.VarChar(80)
+  commissionRate      String           @default("") @map("commission_rate") @db.VarChar(120)
+  joiningDate         DateTime         @map("joining_date") @db.Date
+  probationPeriod     String           @default("") @map("probation_period") @db.VarChar(80)
+  reportingTo         String           @default("") @map("reporting_to") @db.VarChar(120)
+  terms               String           @default("")
+  status              EmployeeStatus   @default(ACTIVE)
+  appointmentNumber   String           @unique @map("appointment_number") @db.VarChar(40)
+  appointmentToken    String           @unique @map("appointment_token") @db.VarChar(64)
+  appointmentSentAt   DateTime?        @map("appointment_sent_at") @db.Timestamptz(6)
+  sourceOfferId       String?          @unique @map("source_offer_id")
+  createdAt           DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime         @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([category])
+  @@index([status])
+  @@index([createdAt])
+  @@map("employees")
+}
+
+model JobOffer {
+  id               String           @id @default(cuid())
+  offerNumber      String           @unique @map("offer_number") @db.VarChar(40)
+  shareToken       String           @unique @map("share_token") @db.VarChar(64)
+  candidateName    String           @map("candidate_name") @db.VarChar(120)
+  candidateEmail   String           @map("candidate_email") @db.VarChar(254)
+  candidatePhone   String           @default("") @map("candidate_phone") @db.VarChar(40)
+  candidateAddress String           @default("") @map("candidate_address") @db.VarChar(400)
+  designation      String           @db.VarChar(120)
+  department       String           @default("") @db.VarChar(80)
+  category         EmployeeCategory
+  workMode         String           @default("Remote") @map("work_mode") @db.VarChar(40)
+  compensationType CompensationType @map("compensation_type")
+  salaryAmount     String           @default("") @map("salary_amount") @db.VarChar(80)
+  commissionRate   String           @default("") @map("commission_rate") @db.VarChar(120)
+  joiningDate      DateTime         @map("joining_date") @db.Date
+  expiresAt        DateTime?        @map("expires_at") @db.Date
+  probationPeriod  String           @default("") @map("probation_period") @db.VarChar(80)
+  reportingTo      String           @default("") @map("reporting_to") @db.VarChar(120)
+  terms            String           @default("")
+  status           OfferStatus      @default(SENT)
+  sentAt           DateTime?        @map("sent_at") @db.Timestamptz(6)
+  signedName       String           @default("") @map("signed_name") @db.VarChar(120)
+  signedCnicOrId   String           @default("") @map("signed_cnic_or_id") @db.VarChar(60)
+  signatureData    String           @default("") @map("signature_data")
+  signedAt         DateTime?        @map("signed_at") @db.Timestamptz(6)
+  declinedReason   String           @default("") @map("declined_reason") @db.VarChar(400)
+  reviewedAt       DateTime?        @map("reviewed_at") @db.Timestamptz(6)
+  employeeId       String?          @map("employee_id")
+  createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime         @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([status])
+  @@index([createdAt])
+  @@map("job_offers")
 }

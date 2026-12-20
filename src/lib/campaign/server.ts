@@ -20,8 +20,8 @@ export function mailSettings() {
     smtp,
     sender,
     dailyCap: whole(process.env.MAIL_DAILY_CAP, 50),
-    // Short gaps in test mode, so a trial run doesn't take minutes.
-    intervalSeconds: testMode() ? 2 : whole(process.env.MAIL_SEND_INTERVAL_SECONDS, 30),
+    // Send immediately without artificial per-email delays.
+    intervalSeconds: 0,
     timeZone: process.env.ADMIN_TIMEZONE || "UTC",
   };
 }
@@ -58,8 +58,8 @@ export function sameSecret(a: string, b: string) {
   return x.length === y.length && timingSafeEqual(x, y);
 }
 
-/** Parses an uploaded CSV and sorts its rows, using the suppression list and past sends. */
-export async function reviewCsv(csv: string, mapping: Mapping, includeEmailed: boolean) {
+/** Parses an uploaded CSV and sorts its rows, using the suppression list. */
+export async function reviewCsv(csv: string, mapping: Mapping) {
   const problem = fileProblem(csv);
   if (problem) return { error: problem };
   let rows: string[][];
@@ -70,10 +70,10 @@ export async function reviewCsv(csv: string, mapping: Mapping, includeEmailed: b
   }
   if (countDataRows(rows) === 0) return { error: "The file has a header but no rows." };
   if (countDataRows(rows) > MAX_ROWS) return { error: `The file has more than ${MAX_ROWS} rows. Split it.` };
-  if (Object.values(mapping).some((column) => column >= rows[0].length)) return { error: "Choose the columns again." };
+  if (Object.values(mapping).some((column) => column !== undefined && column >= rows[0].length)) return { error: "Choose the columns again." };
 
   const known = await lookupEmails(db(), checkLeads(rows, mapping).valid.map((l) => l.email));
-  return checkLeads(rows, mapping, { suppressed: known.suppressed, emailed: includeEmailed ? new Set() : known.emailed });
+  return checkLeads(rows, mapping, { suppressed: known.suppressed });
 }
 
 /** Resolves to null before the migration has run. */
