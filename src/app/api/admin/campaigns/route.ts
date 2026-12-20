@@ -7,7 +7,7 @@ import { TEST_KEY, createCampaign } from "@/lib/campaign/store";
 import { templateProblems } from "@/lib/campaign/template";
 import { db } from "@/lib/db";
 
-export const maxDuration = 300;
+export const maxDuration = 60;
 
 /** Queues a campaign and starts sending immediately in the background. */
 export async function POST(req: Request) {
@@ -50,7 +50,7 @@ export async function POST(req: Request) {
     const redirectTo = isTest ? session?.user.email : undefined;
     after(async () => {
       try {
-        await runTick(240_000, redirectTo);
+        await runTick(50_000, redirectTo);
       } catch {
         console.error("campaigns: background_run_failed");
       }

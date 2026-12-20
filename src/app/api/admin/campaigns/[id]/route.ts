@@ -7,7 +7,7 @@ import { changeCampaign } from "@/lib/campaign/store";
 import { db } from "@/lib/db";
 import { ID_PATTERN } from "@/lib/id";
 
-export const maxDuration = 300;
+export const maxDuration = 60;
 
 const patchSchema = z.object({ action: z.enum(["pause", "resume", "cancel", "retry"]) });
 
@@ -27,7 +27,7 @@ export async function PATCH(req: Request, ctx: RouteContext<"/api/admin/campaign
       const redirectTo = isTest ? session?.user.email : undefined;
       after(async () => {
         try {
-          await runTick(240_000, redirectTo);
+          await runTick(50_000, redirectTo);
         } catch {
           console.error("campaigns: background_run_failed");
         }
