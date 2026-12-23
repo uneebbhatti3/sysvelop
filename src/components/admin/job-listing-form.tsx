@@ -74,8 +74,8 @@ export function JobListingForm({ item }: { item?: ListingItem }) {
           label="Page address"
           hint={
             item
-              ? `/careers/${values.slug}. Fixed after creation, so shared links keep working.`
-              : `/careers/${values.slug || "…"}. This can't be changed after you save.`
+              ? `https://careers.sysvelop.com/roles/${values.slug}. Fixed after creation, so shared links keep working.`
+              : `https://careers.sysvelop.com/roles/${values.slug || "…"}. This can't be changed after you save.`
           }
           value={values.slug}
           readOnly={Boolean(item)}

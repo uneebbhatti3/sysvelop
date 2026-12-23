@@ -40,7 +40,7 @@ async function CareersAdmin() {
               ]
                 .filter(Boolean)
                 .join(" · "),
-              liveHref: `/careers/${r.slug}`,
+              liveHref: `https://careers.sysvelop.com/roles/${r.slug}`,
             };
           }),
         },

@@ -1,4 +1,5 @@
 import "server-only";
+import { timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { getSession } from "./auth";
 import { hasPermission } from "./rbac";
@@ -35,6 +36,56 @@ export function sameOrigin(req: Request) {
   } catch {
     return false;
   }
+}
+
+/**
+ * Verifies the shared server-to-server key sent by the standalone Career Portal BFF.
+ * Uses constant-time comparison to avoid timing leaks.
+ */
+export function hasValidCareerPortalKey(req: Request): boolean {
+  const expected = process.env.CAREER_PORTAL_API_KEY?.trim();
+  const provided = req.headers.get("x-career-portal-key")?.trim();
+  if (!expected || !provided) return false;
+  const a = Buffer.from(provided);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length) return false;
+  return timingSafeEqual(a, b);
+}
+
+/** Returns the request Origin if it is https://careers.sysvelop.com or listed in CAREER_PORTAL_ORIGINS, otherwise null. */
+export function allowedCareerOrigin(req: Request): string | null {
+  const origin = req.headers.get("origin");
+  if (!origin) return null;
+  const configured = process.env.CAREER_PORTAL_ORIGINS ?? "";
+  const allowed = new Set(
+    [
+      "https://careers.sysvelop.com",
+      ...configured.split(",").map((s) => s.trim().replace(/\/+$/, "")),
+    ].filter(Boolean),
+  );
+  const normalized = origin.replace(/\/+$/, "");
+  return allowed.has(normalized) ? origin : null;
+}
+
+/** CORS headers for the public Careers API when called by an allowed Career Portal origin. */
+export function careerCorsHeaders(req: Request): Record<string, string> {
+  const origin = allowedCareerOrigin(req);
+  if (!origin) return {};
+  return {
+    "Access-Control-Allow-Origin": origin,
+    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type",
+    Vary: "Origin",
+  };
+}
+
+/** Attaches Career Portal CORS headers to a NextResponse without altering other routes. */
+export function withCareerCors(req: Request, res: NextResponse): NextResponse {
+  const headers = careerCorsHeaders(req);
+  for (const [key, value] of Object.entries(headers)) {
+    res.headers.set(key, value);
+  }
+  return res;
 }
 
 const SAFE_METHODS = new Set(["GET", "HEAD"]);

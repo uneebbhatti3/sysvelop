@@ -1,6 +1,6 @@
-import { after } from "next/server";
+import { NextResponse, after } from "next/server";
 import { applyForm } from "@/content/careers";
-import { fail, invalid, ok, sameOrigin, serverError } from "@/lib/api";
+import { allowedCareerOrigin, careerCorsHeaders, fail, hasValidCareerPortalKey, invalid, ok, sameOrigin, serverError, withCareerCors } from "@/lib/api";
 import { findOpenRole } from "@/lib/careers";
 import { CV_MAX_BYTES, applicationSchema, cvProblem, zodFieldErrors, type FieldErrors } from "@/lib/careers-schema";
 import { purgeExpiredThrottled } from "@/lib/db";
@@ -18,37 +18,45 @@ function cvName(file: Blob) {
   return /\.pdf$/i.test(base) ? base : `${base}.pdf`;
 }
 
-/** A job application from the form on a role page. Multipart: text fields plus a "cv" PDF. */
+export function OPTIONS(req: Request) {
+  return new NextResponse(null, { status: 204, headers: careerCorsHeaders(req) });
+}
+
+/** A job application from the form on a role page or the standalone Career Portal. Multipart: text fields plus a "cv" PDF. */
 export async function POST(req: Request, ctx: RouteContext<"/api/careers/[slug]/applications">) {
-  if (!sameOrigin(req)) return fail(403, "forbidden", "Cross-site request refused.");
+  const viaPortalKey = hasValidCareerPortalKey(req);
+  if (!sameOrigin(req) && !viaPortalKey && !allowedCareerOrigin(req)) {
+    return withCareerCors(req, fail(403, "forbidden", "Cross-site request refused."));
+  }
   if (Number(req.headers.get("content-length") ?? 0) > MAX_BODY) {
-    return fail(413, "too_large", applyForm.validation.cvSize, { cv: applyForm.validation.cvSize });
+    return withCareerCors(req, fail(413, "too_large", applyForm.validation.cvSize, { cv: applyForm.validation.cvSize }));
   }
 
   let form: FormData;
   try {
     form = await req.formData();
   } catch {
-    return fail(400, "bad_request", "That request wasn't valid.");
+    return withCareerCors(req, fail(400, "bad_request", "That request wasn't valid."));
   }
   const values = Object.fromEntries(TEXT_FIELDS.map((k) => [k, typeof form.get(k) === "string" ? (form.get(k) as string) : ""]));
 
   // Honeypot: report success and store nothing.
-  if (values.website) return ok({ ok: true }, 201);
+  if (values.website) return withCareerCors(req, ok({ ok: true }, 201));
 
   const parsed = applicationSchema.safeParse(values);
   const cv = form.get("cv");
   const errors: FieldErrors = parsed.success ? {} : zodFieldErrors(parsed.error);
   const problem = await cvProblem(cv);
   if (problem) errors.cv = problem;
-  if (!parsed.success || problem) return invalid(errors);
+  if (!parsed.success || problem) return withCareerCors(req, invalid(errors));
 
   try {
-    if (!(await rateLimit("apply", 3, 600))) return fail(429, "rate_limited", applyForm.limited);
+    const forwardedIp = viaPortalKey ? req.headers.get("x-career-portal-client-ip")?.trim() || undefined : undefined;
+    if (!(await rateLimit("apply", 3, 600, forwardedIp))) return withCareerCors(req, fail(429, "rate_limited", applyForm.limited));
 
     const { slug } = await ctx.params;
     const role = await findOpenRole(slug);
-    if (!role) return fail(404, "closed", applyForm.closed);
+    if (!role) return withCareerCors(req, fail(404, "closed", applyForm.closed));
 
     const file = cv as Blob;
     const d = parsed.data;
@@ -68,9 +76,9 @@ export async function POST(req: Request, ctx: RouteContext<"/api/careers/[slug]/
     });
     // The 12-month retention runs after the response is sent (at most hourly).
     after(purgeExpiredThrottled);
-    return ok({ ok: true }, 201);
+    return withCareerCors(req, ok({ ok: true }, 201));
   } catch {
     console.error("careers: apply_failed");
-    return serverError();
+    return withCareerCors(req, serverError());
   }
 }

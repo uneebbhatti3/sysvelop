@@ -102,9 +102,14 @@ export async function Footer() {
             </p>
             {/* Legal and policy links. Footer only: never added to nav.links. */}
             <div className="flex gap-6">
-              <Link href="/careers" className="inline-flex min-h-11 items-center transition-colors hover:text-foreground">
+              <a
+                href="https://careers.sysvelop.com"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex min-h-11 items-center transition-colors hover:text-foreground"
+              >
                 {careers.footerLabel}
-              </Link>
+              </a>
               <Link href="/workplace-policy" className="inline-flex min-h-11 items-center transition-colors hover:text-foreground">
                 {workplacePolicy.footerLabel}
               </Link>

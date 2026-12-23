@@ -18,6 +18,7 @@ const eslintConfig = defineConfig([
     "qa/**",
     "test-results/**",
     "playwright-report/**",
+    "Career Portal/**",
   ]),
 ]);
 

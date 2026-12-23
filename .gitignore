@@ -61,3 +61,6 @@ next-env.d.ts
 
 # Git Bash crash logs
 *.stackdump
+
+# Standalone Career Portal repository (pushed separately to careers-sysvelop)
+/Career Portal/
