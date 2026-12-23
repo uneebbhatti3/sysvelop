@@ -23,6 +23,9 @@ export const metadata: Metadata = {
   metadataBase: new URL(siteUrl()),
   title: seo.title,
   description: seo.description,
+  other: {
+    "business-profile-verification": "bn3-7uydYBuPkCyZWSTZ27Sx7s9uXOWAO5h72EfDWws",
+  },
 };
 
 export const viewport: Viewport = {
