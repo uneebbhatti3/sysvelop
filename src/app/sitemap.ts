@@ -5,13 +5,19 @@ import { siteUrl } from "@/lib/seo";
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const base = siteUrl();
-  const paths = [
-    "/",
-    "/services",
-    "/clients",
-    "/contact",
-    "/workplace-policy",
-    ...(await readServices()).map((s) => serviceHref(s.slug)),
+  const serviceList = await readServices();
+
+  return [
+    { url: `${base}/`, changeFrequency: "weekly", priority: 1 },
+    { url: `${base}/services`, changeFrequency: "weekly", priority: 0.8 },
+    { url: `${base}/clients`, changeFrequency: "weekly", priority: 0.8 },
+    { url: `${base}/contact`, changeFrequency: "weekly", priority: 0.8 },
+    { url: `${base}/workplace-policy`, changeFrequency: "monthly", priority: 0.4 },
+    { url: `${base}/llms.txt`, changeFrequency: "weekly", priority: 0.5 },
+    ...serviceList.map((s) => ({
+      url: `${base}${serviceHref(s.slug)}`,
+      changeFrequency: "weekly" as const,
+      priority: 0.8,
+    })),
   ];
-  return paths.map((path) => ({ url: `${base}${path}` }));
 }

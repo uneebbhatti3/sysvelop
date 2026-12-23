@@ -24,8 +24,11 @@ export function OPTIONS(req: Request) {
 
 /** A job application from the form on a role page or the standalone Career Portal. Multipart: text fields plus a "cv" PDF. */
 export async function POST(req: Request, ctx: RouteContext<"/api/careers/[slug]/applications">) {
+  const portalKeyConfigured = Boolean(process.env.CAREER_PORTAL_API_KEY?.trim());
   const viaPortalKey = hasValidCareerPortalKey(req);
-  if (!sameOrigin(req) && !viaPortalKey && !allowedCareerOrigin(req)) {
+  // Once CAREER_PORTAL_API_KEY is configured, cross-origin requests must present it.
+  const allowedCrossOrigin = !portalKeyConfigured && Boolean(allowedCareerOrigin(req));
+  if (!sameOrigin(req) && !viaPortalKey && !allowedCrossOrigin) {
     return withCareerCors(req, fail(403, "forbidden", "Cross-site request refused."));
   }
   if (Number(req.headers.get("content-length") ?? 0) > MAX_BODY) {
