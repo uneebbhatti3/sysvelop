@@ -200,7 +200,7 @@ export function TextField({
   label: string;
   value: string;
   onChange: (value: string) => void;
-  max: number;
+  max?: number;
   hint?: string;
   error?: string;
   multiline?: boolean;

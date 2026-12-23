@@ -202,7 +202,7 @@ model JobListing {
   responsibilities String[]
   requirements     String[]
   niceToHave       String[]         @map("nice_to_have")
-  compensation     String           @default("") @db.VarChar(120)
+  compensation     String           @default("")
   // Last day applications are accepted. Null means open until unpublished.
   closesAt         DateTime?        @map("closes_at") @db.Date
   published        Boolean          @default(false)

@@ -118,11 +118,10 @@ export function JobListingForm({ item }: { item?: ListingItem }) {
         <TextField label="Location" value={values.location} onChange={(v) => set("location", v)} max={100} error={errors.location} />
         <TextField
           label="Summary"
-          hint="One or two sentences. Shown in the list of roles and as the search description."
+          hint="Shown in the list of roles and as the search description."
           multiline
           value={values.summary}
           onChange={(v) => set("summary", v)}
-          max={300}
           error={errors.summary}
         />
         <TextField
@@ -131,7 +130,6 @@ export function JobListingForm({ item }: { item?: ListingItem }) {
           multiline
           value={values.about}
           onChange={(v) => set("about", v)}
-          max={5000}
           error={errors.about}
         />
       </Panel>
@@ -145,9 +143,9 @@ export function JobListingForm({ item }: { item?: ListingItem }) {
           <TextField
             label="Compensation"
             hint="Optional. Hidden on the page when empty."
+            multiline
             value={values.compensation}
             onChange={(v) => set("compensation", v)}
-            max={120}
             error={errors.compensation}
           />
           <Field label="Last day to apply" hint="Optional. The role leaves the site after this day (UTC)." error={errors.closesAt}>
