@@ -42,14 +42,12 @@ const complete = (m: Mapping) => FIELDS.every((f) => m[f] >= 0);
 export function CampaignEditor({
   templates,
   sender,
-  dailyCap,
   adminEmail,
   problems,
   testMode,
 }: {
   templates: Template[];
   sender: Sender;
-  dailyCap: number;
   adminEmail: string;
   problems: string[];
   testMode: boolean;
@@ -466,7 +464,7 @@ export function CampaignEditor({
           <AlertDialogHeader>
             <AlertDialogTitle>Send this campaign?</AlertDialogTitle>
             <AlertDialogDescription>
-              From {sender.from} to {leads.length} {leads.length === 1 ? "person" : "people"}, one email each, at most {dailyCap} a day.
+              From {sender.from} to {leads.length} {leads.length === 1 ? "person" : "people"}, one email each.
               {testMode ? ` Test mode: all of them are delivered to ${adminEmail} instead.` : null}
             </AlertDialogDescription>
           </AlertDialogHeader>

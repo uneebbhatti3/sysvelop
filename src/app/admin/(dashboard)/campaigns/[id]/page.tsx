@@ -66,7 +66,7 @@ async function Campaign({ params }: Pick<PageProps<"/admin/campaigns/[id]">, "pa
         {isTest ? <p className="text-sm text-muted-foreground">Test campaign: every email goes to you, not to the leads.</p> : null}
         {runHere && campaign.status === "SENDING" ? (
           <p className="text-sm text-muted-foreground">
-            Sending in the background — you can safely leave or close this page. Anything over the daily limit of {mailSettings().dailyCap} goes the next day.
+            Sending in the background — you can safely leave or close this page.
           </p>
         ) : null}
         {campaign.note ? (

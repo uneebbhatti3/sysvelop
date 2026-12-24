@@ -10,8 +10,6 @@ import type { Sender } from "./template";
 /** On a local server (`npm run dev`) without MAIL_SEND_ENABLED=true, every email goes to the signed-in admin. */
 export const testMode = () => process.env.NODE_ENV !== "production" && process.env.MAIL_SEND_ENABLED !== "true";
 
-const whole = (value: string | undefined, fallback: number) => (/^\d+$/.test(value ?? "") ? Number(value) : fallback);
-
 export function mailSettings() {
   const smtp = smtpConfig();
   const address = (process.env.MAIL_POSTAL_ADDRESS ?? "").trim();
@@ -19,7 +17,8 @@ export function mailSettings() {
   return {
     smtp,
     sender,
-    dailyCap: whole(process.env.MAIL_DAILY_CAP, 50),
+    // No daily email cap (0 = unlimited).
+    dailyCap: 0,
     // Send immediately without artificial per-email delays.
     intervalSeconds: 0,
     timeZone: process.env.ADMIN_TIMEZONE || "UTC",

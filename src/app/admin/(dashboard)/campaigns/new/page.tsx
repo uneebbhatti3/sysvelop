@@ -18,7 +18,7 @@ async function Editor() {
   await connection();
   const templates = await ifReady(async () => [...(await db()<Template[]>`select id, name, subject, body from email_templates order by name`)]);
   if (!templates) return <SetupNotice />;
-  const { sender, dailyCap } = mailSettings();
+  const { sender } = mailSettings();
 
-  return <CampaignEditor templates={templates} sender={sender} dailyCap={dailyCap} adminEmail={session.user.email} problems={sendingProblems()} testMode={testMode()} />;
+  return <CampaignEditor templates={templates} sender={sender} adminEmail={session.user.email} problems={sendingProblems()} testMode={testMode()} />;
 }

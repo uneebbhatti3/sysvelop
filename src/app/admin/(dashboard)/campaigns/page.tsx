@@ -34,14 +34,14 @@ async function Campaigns() {
     group by c.id order by c.created_at desc
   `);
   if (!rows) return <SetupNotice />;
-  const { timeZone, dailyCap } = mailSettings();
+  const { timeZone } = mailSettings();
 
   return (
     <div className="flex flex-col gap-6">
       <SendingNotice problems={sendingProblems()} />
       {testMode() ? <p role="status" className="rounded-lg border bg-card p-4 text-sm">Test mode: every email goes to you, not to the leads.</p> : null}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-muted-foreground">Up to {dailyCap} emails a day. “Sent” means the mail server accepted it.</p>
+        <p className="text-sm text-muted-foreground">“Sent” means the mail server accepted it.</p>
         <div className="flex gap-2">
           <Link href="/admin/campaigns/suppressions" className={buttonVariants({ variant: "outline", className: "h-11 px-4 md:h-9" })}>
             Do not email

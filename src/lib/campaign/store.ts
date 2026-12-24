@@ -219,12 +219,14 @@ export async function tick(sql: Sql, o: TickOptions): Promise<TickResult> {
         return stop("idle");
       }
 
-      const [{ today }] = await sql<{ today: number }[]>`
-        select count(*)::int as today from campaign_recipients r join campaigns c on c.id = r.campaign_id
-        where r.sent_at >= date_trunc('day', now() at time zone ${o.timeZone}) at time zone ${o.timeZone}
-          and ${mine(sql, o, "c.request_key")}
-      `;
-      if (today >= o.dailyCap) return stop("cap");
+      if (o.dailyCap > 0) {
+        const [{ today }] = await sql<{ today: number }[]>`
+          select count(*)::int as today from campaign_recipients r join campaigns c on c.id = r.campaign_id
+          where r.sent_at >= date_trunc('day', now() at time zone ${o.timeZone}) at time zone ${o.timeZone}
+            and ${mine(sql, o, "c.request_key")}
+        `;
+        if (today >= o.dailyCap) return stop("cap");
+      }
 
       if (o.intervalSeconds > 0) {
         const [{ wait }] = await sql<{ wait: number }[]>`
