@@ -64,3 +64,6 @@ next-env.d.ts
 
 # Standalone Career Portal repository (pushed separately to careers-sysvelop)
 /Career Portal/
+
+# Local credential notes (never commit)
+passwords.txt
