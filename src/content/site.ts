@@ -14,9 +14,11 @@ export const site = {
   // JSON-LD and on invoices.
   phone: { display: "+92 300 949 0102", href: "tel:+923009490102", e164: "+923009490102" },
   // Supplied by the owner. Each renders as an icon link in the footer and as sameAs in JSON-LD.
+  googleBusinessProfile: "https://share.google/ZSSBmBHDya5WIMBAi",
   socials: [
     { name: "Instagram", href: "https://www.instagram.com/sysvelop/" },
     { name: "LinkedIn", href: "https://www.linkedin.com/company/sysvelop/" },
+    { name: "Google Business Profile", href: "https://share.google/ZSSBmBHDya5WIMBAi" },
   ],
 } as const;
 

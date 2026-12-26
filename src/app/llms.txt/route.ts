@@ -22,6 +22,7 @@ export async function GET() {
     "",
     `- Website: ${base}`,
     `- Careers: ${CAREERS_PORTAL}`,
+    `- Google Business Profile: ${site.googleBusinessProfile}`,
     `- Email: ${site.contactEmail}`,
     `- Phone: ${site.phone.display}`,
     "",
