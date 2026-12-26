@@ -18,7 +18,7 @@ export async function POST(req: Request) {
   if (!parsed.success) return fail(422, "invalid", firstError(parsed.error));
   const preliminary = campaignMessageSchema({ subjectOptional: true, bodyOptional: true }).safeParse(raw);
   if (!preliminary.success) return fail(422, "invalid", firstError(preliminary.error));
-  const problems = sendingProblems();
+  const problems = await sendingProblems();
   if (problems.length) return fail(409, "sending_off", problems.join(" "));
 
   const { csv, mapping, name } = parsed.data;

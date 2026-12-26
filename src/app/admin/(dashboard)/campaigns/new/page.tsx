@@ -1,6 +1,6 @@
 import { connection } from "next/server";
 import { requireAdmin } from "@/lib/auth";
-import { ifReady, mailSettings, sendingProblems, testMode } from "@/lib/campaign/server";
+import { activeSmtpConfig, ifReady, mailSettings, sendingProblems, testMode } from "@/lib/campaign/server";
 import { db } from "@/lib/db";
 import { CampaignEditor, type Template } from "@/components/admin/campaign-editor";
 import { ContentPage, SetupNotice } from "@/components/admin/content-page";
@@ -19,6 +19,8 @@ async function Editor() {
   const templates = await ifReady(async () => [...(await db()<Template[]>`select id, name, subject, body from email_templates order by name`)]);
   if (!templates) return <SetupNotice />;
   const { sender } = mailSettings();
+  const smtp = await activeSmtpConfig();
+  const problems = await sendingProblems();
 
-  return <CampaignEditor templates={templates} sender={sender} adminEmail={session.user.email} problems={sendingProblems()} testMode={testMode()} />;
+  return <CampaignEditor templates={templates} sender={{ ...sender, from: smtp.user }} adminEmail={session.user.email} problems={problems} testMode={testMode()} />;
 }

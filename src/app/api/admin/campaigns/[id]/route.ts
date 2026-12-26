@@ -21,7 +21,7 @@ export async function PATCH(req: Request, ctx: RouteContext<"/api/admin/campaign
   try {
     const changed = await changeCampaign(db(), id, body.data.action);
     if (!changed) return fail(409, "conflict", "The campaign has changed. Reload the page.");
-    if ((body.data.action === "resume" || body.data.action === "retry") && !sendingProblems().length) {
+    if ((body.data.action === "resume" || body.data.action === "retry") && !(await sendingProblems()).length) {
       const isTest = testMode();
       const session = isTest ? await getSession() : null;
       const redirectTo = isTest ? session?.user.email : undefined;

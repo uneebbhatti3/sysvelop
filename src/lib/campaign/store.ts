@@ -123,8 +123,17 @@ export async function unsubscribe(sql: Sql, value: string) {
   return true;
 }
 
+export type SenderAccount = {
+  id: string;
+  email: string;
+  dailyLimit: number;
+  cooldownUntil: Date | null;
+  mailer: Mailer;
+};
+
 export type TickOptions = {
   mailer: Mailer;
+  senders?: SenderAccount[];
   sender: Sender;
   dailyCap: number;
   intervalSeconds: number;
@@ -158,6 +167,11 @@ const isAuth = (e: unknown) => {
   const { code, responseCode } = e as SmtpError;
   return code === "EAUTH" || responseCode === 530 || responseCode === 535;
 };
+const isLimitError = (e: unknown) => {
+  const { responseCode, message } = e as SmtpError;
+  if (responseCode && responseCode >= 400 && responseCode < 500) return true;
+  return /limit|quota|too many|exceeded|rate|throttl|try again later|daily|hourly/i.test(String(message ?? ""));
+};
 
 /** SQL condition: campaigns this run may handle. `column` is the request_key column to test. */
 const mine = (sql: Sql, o: TickOptions, column = "request_key") =>
@@ -174,11 +188,21 @@ async function countError(sql: Sql, o: TickOptions, e: unknown) {
   return true;
 }
 
-async function setRecipient(sql: Sql, id: string, status: RecipientStatus, error = "") {
+async function setRecipient(sql: Sql, id: string, status: RecipientStatus, error = "", senderEmail = "") {
   await sql`
     update campaign_recipients
-    set status = ${status}, error = ${error}, updated_at = now(), sent_at = ${status === "SENT" ? sql`now()` : null}
+    set status = ${status}, error = ${error}, updated_at = now(),
+      sent_at = ${status === "SENT" ? sql`now()` : null},
+      sender_email = ${status === "SENT" ? senderEmail : sql`sender_email`}
     where id = ${id}
+  `;
+}
+
+async function cooldownSender(sql: Sql, senderId: string, hours: number, error: string) {
+  await sql`
+    update mail_senders
+    set cooldown_until = now() + make_interval(hours => ${hours}), last_error = ${error.slice(0, 300)}, updated_at = now()
+    where id = ${senderId}
   `;
 }
 
@@ -197,7 +221,34 @@ export async function tick(sql: Sql, o: TickOptions): Promise<TickResult> {
   const started = Date.now();
   let sent = 0;
   let verified = false;
+  const multiSenders = o.senders && o.senders.length > 0 ? o.senders : null;
+  const verifiedIds = new Set<string>();
+  const cooldowns = new Map<string, number>();
+  if (multiSenders) {
+    for (const s of multiSenders) {
+      if (s.cooldownUntil) cooldowns.set(s.id, s.cooldownUntil.getTime());
+    }
+  }
   const stop = (stopped: TickResult["stopped"]) => ({ sent, stopped });
+
+  async function pickSender(): Promise<SenderAccount | null> {
+    if (!multiSenders) return null;
+    const nowMs = Date.now();
+    for (const s of multiSenders) {
+      if ((cooldowns.get(s.id) ?? 0) > nowMs) continue;
+      if (s.dailyLimit > 0) {
+        const [{ used }] = await sql<{ used: number }[]>`
+          select count(*)::int as used from campaign_recipients r join campaigns c on c.id = r.campaign_id
+          where r.sent_at >= date_trunc('day', now() at time zone ${o.timeZone}) at time zone ${o.timeZone}
+            and r.sender_email = ${s.email}
+            and ${mine(sql, o, "c.request_key")}
+        `;
+        if (used >= s.dailyLimit) continue;
+      }
+      return s;
+    }
+    return null;
+  }
 
   try {
     // We hold the lease, so anything still marked SENDING was abandoned by a crashed run.
@@ -219,13 +270,19 @@ export async function tick(sql: Sql, o: TickOptions): Promise<TickResult> {
         return stop("idle");
       }
 
-      if (o.dailyCap > 0) {
+      if (!multiSenders && o.dailyCap > 0) {
         const [{ today }] = await sql<{ today: number }[]>`
           select count(*)::int as today from campaign_recipients r join campaigns c on c.id = r.campaign_id
           where r.sent_at >= date_trunc('day', now() at time zone ${o.timeZone}) at time zone ${o.timeZone}
             and ${mine(sql, o, "c.request_key")}
         `;
         if (today >= o.dailyCap) return stop("cap");
+      }
+
+      let activeSender: SenderAccount | null = null;
+      if (multiSenders) {
+        activeSender = await pickSender();
+        if (!activeSender) return stop("cap");
       }
 
       if (o.intervalSeconds > 0) {
@@ -238,7 +295,19 @@ export async function tick(sql: Sql, o: TickOptions): Promise<TickResult> {
         return stop("waiting");
       }
 
-      if (!verified) {
+      if (activeSender) {
+        if (!verifiedIds.has(activeSender.id)) {
+          try {
+            await activeSender.mailer.verify();
+            verifiedIds.add(activeSender.id);
+          } catch (e) {
+            const hours = isAuth(e) ? 6 : 1;
+            await cooldownSender(sql, activeSender.id, hours, errorText(e));
+            cooldowns.set(activeSender.id, Date.now() + hours * 3_600_000);
+            continue;
+          }
+        }
+      } else if (!verified) {
         try {
           await o.mailer.verify();
           verified = true;
@@ -271,6 +340,9 @@ export async function tick(sql: Sql, o: TickOptions): Promise<TickResult> {
         continue;
       }
 
+      const effectiveSender = activeSender ? { ...o.sender, from: activeSender.email } : o.sender;
+      const activeMailer = activeSender ? activeSender.mailer : o.mailer;
+
       let message;
       try {
         // A test message carries a dead unsubscribe link, so clicking it can't suppress the lead.
@@ -279,7 +351,7 @@ export async function tick(sql: Sql, o: TickOptions): Promise<TickResult> {
           row,
           { name: row.name, companyName: row.company_name, email: row.email, emailSubject: row.email_subject, emailContent: row.email_content },
           unsubscribeToken,
-          o.sender,
+          effectiveSender,
         );
         if (o.redirectTo) message.to.address = o.redirectTo;
       } catch (e) {
@@ -289,9 +361,17 @@ export async function tick(sql: Sql, o: TickOptions): Promise<TickResult> {
 
       await sql`update mail_state set next_send_at = now() + make_interval(secs => ${o.intervalSeconds})`;
       try {
-        await o.mailer.send(message);
+        await activeMailer.send(message);
       } catch (e) {
         const code = (e as SmtpError).responseCode ?? 0;
+        if (activeSender && (isAuth(e) || isLimitError(e))) {
+          // Put the lead back so the next active sender sends it immediately.
+          await sql`update campaign_recipients set status = 'PENDING', attempts = greatest(0, attempts - 1), updated_at = now() where id = ${row.id}`;
+          const hours = isAuth(e) ? 6 : 1;
+          await cooldownSender(sql, activeSender.id, hours, errorText(e));
+          cooldowns.set(activeSender.id, Date.now() + hours * 3_600_000);
+          continue;
+        }
         if (isAuth(e)) {
           await setRecipient(sql, row.id, "PENDING");
           await pauseAll(sql, o, `SMTP sign-in failed. Check SMTP_USER and SMTP_PASSWORD. ${errorText(e)}`);
@@ -303,7 +383,10 @@ export async function tick(sql: Sql, o: TickOptions): Promise<TickResult> {
         if (await countError(sql, o, e)) return stop("paused");
         continue;
       }
-      await setRecipient(sql, row.id, "SENT");
+      await setRecipient(sql, row.id, "SENT", "", effectiveSender.from);
+      if (activeSender) {
+        await sql`update mail_senders set last_error = '', cooldown_until = null where id = ${activeSender.id} and (last_error <> '' or cooldown_until is not null)`;
+      }
       await sql`update mail_state set errors = 0`;
       sent++;
     }

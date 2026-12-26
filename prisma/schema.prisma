@@ -361,6 +361,7 @@ model CampaignRecipient {
   error            String          @default("")
   attempts         Int             @default(0)
   unsubscribeToken String          @unique @map("unsubscribe_token") @db.VarChar(64)
+  senderEmail      String          @default("") @map("sender_email") @db.VarChar(254)
   sentAt           DateTime?       @map("sent_at") @db.Timestamptz(6)
   updatedAt        DateTime        @default(now()) @map("updated_at") @db.Timestamptz(6)
 
@@ -368,6 +369,7 @@ model CampaignRecipient {
   @@index([status])
   @@index([email])
   @@index([sentAt])
+  @@index([senderEmail, sentAt])
   @@map("campaign_recipients")
 }
 
@@ -387,6 +389,25 @@ model MailState {
   errors      Int       @default(0)
 
   @@map("mail_state")
+}
+
+model MailSender {
+  id            String    @id @default(cuid())
+  label         String    @default("") @db.VarChar(80)
+  email         String    @unique @db.VarChar(254)
+  host          String    @default("smtp.hostinger.com") @db.VarChar(120)
+  port          Int       @default(465)
+  passwordEnc   String    @map("password_enc")
+  dailyLimit    Int       @default(0) @map("daily_limit")
+  enabled       Boolean   @default(true)
+  position      Int       @default(autoincrement())
+  cooldownUntil DateTime? @map("cooldown_until") @db.Timestamptz(6)
+  lastError     String    @default("") @map("last_error") @db.VarChar(300)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([enabled, position])
+  @@map("mail_senders")
 }
 
 // HR module (/admin/hr): employees (staff, engineers, internees, commission-based per order),

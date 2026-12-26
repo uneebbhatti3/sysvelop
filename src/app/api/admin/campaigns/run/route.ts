@@ -10,7 +10,7 @@ export async function POST(req: Request) {
   if (denied) return denied;
   const session = await getSession();
   if (!session) return fail(401, "unauthorized", "Sign in again.");
-  const problems = sendingProblems();
+  const problems = await sendingProblems();
   if (problems.length) return fail(409, "sending_off", problems.join(" "));
   try {
     return ok(await runTick(50_000, testMode() ? session.user.email : undefined));

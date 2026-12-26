@@ -20,7 +20,7 @@ export default function CampaignPage({ params }: PageProps<"/admin/campaigns/[id
   );
 }
 
-type Recipient = { id: string; name: string; company_name: string; email: string; email_subject: string; email_content: string; status: RecipientStatus; error: string; updated_at: Date };
+type Recipient = { id: string; name: string; company_name: string; email: string; sender_email: string; email_subject: string; email_content: string; status: RecipientStatus; error: string; updated_at: Date };
 
 async function Campaign({ params }: Pick<PageProps<"/admin/campaigns/[id]">, "params">) {
   await requireAdmin();
@@ -35,7 +35,7 @@ async function Campaign({ params }: Pick<PageProps<"/admin/campaigns/[id]">, "pa
     `;
     // shortcut: the whole list on one page; a campaign holds 2,000 rows at most.
     const recipients = await sql<Recipient[]>`
-      select id, name, company_name, email, email_subject, email_content, status::text as status, error, updated_at
+      select id, name, company_name, email, sender_email, email_subject, email_content, status::text as status, error, updated_at
       from campaign_recipients where campaign_id = ${id} order by position
     `;
     return { campaign, recipients };
@@ -55,7 +55,7 @@ async function Campaign({ params }: Pick<PageProps<"/admin/campaigns/[id]">, "pa
       <Link href="/admin/campaigns" className="text-sm text-muted-foreground hover:underline">
         ← All campaigns
       </Link>
-      {campaign.status === "SENDING" ? <SendingNotice problems={sendingProblems()} /> : null}
+      {campaign.status === "SENDING" ? <SendingNotice problems={await sendingProblems()} /> : null}
 
       <div className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-3">
@@ -114,7 +114,10 @@ async function Campaign({ params }: Pick<PageProps<"/admin/campaigns/[id]">, "pa
               <TableRow key={r.id}>
                 <TableCell className="max-w-72 break-words whitespace-normal">
                   <span className="font-medium">{r.name}</span>, {r.company_name}
-                  <p className="text-xs text-muted-foreground">{r.email}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {r.email}
+                    {r.sender_email ? ` · via ${r.sender_email}` : ""}
+                  </p>
                   {r.email_subject || r.email_content ? (
                     <details className="mt-1 text-xs text-muted-foreground">
                       <summary className="cursor-pointer hover:underline">Custom email</summary>

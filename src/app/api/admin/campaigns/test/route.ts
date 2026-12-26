@@ -4,7 +4,7 @@ import { getSession } from "@/lib/auth";
 import { oneLine } from "@/lib/campaign/csv";
 import { createMailer } from "@/lib/campaign/mailer";
 import { campaignMessageSchema, firstError } from "@/lib/campaign/schema";
-import { mailSettings, testProof } from "@/lib/campaign/server";
+import { activeSmtpConfig, mailSettings, testProof } from "@/lib/campaign/server";
 import { buildMessage, templateProblems } from "@/lib/campaign/template";
 
 const sample = z.object({
@@ -34,12 +34,14 @@ export async function POST(req: Request) {
   const session = await getSession();
   if (!session) return fail(401, "unauthorized", "Sign in again.");
   const to = session.user.email;
-  const { smtp, sender } = mailSettings();
-  if (!smtp.password && smtp.host !== "localhost") return fail(503, "not_configured", "SMTP_PASSWORD is not set on this server.");
+  const { sender } = mailSettings();
+  const smtp = await activeSmtpConfig();
+  if (!smtp.password && smtp.host !== "localhost") return fail(503, "not_configured", "Add a sender account (or set SMTP_PASSWORD).");
 
   try {
     const built = buildMessage(message.data, { ...lead.data, email: to }, "test", {
       ...sender,
+      from: smtp.user,
       postalAddress: sender.postalAddress || "[Postal address not set yet]",
     });
     const mailer = createMailer(smtp);

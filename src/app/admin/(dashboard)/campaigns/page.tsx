@@ -3,7 +3,7 @@ import { PlusIcon } from "lucide-react";
 import { connection } from "next/server";
 import { requireAdmin } from "@/lib/auth";
 import { CAMPAIGN_LABELS, dateTime } from "@/lib/campaign/labels";
-import { ifReady, mailSettings, sendingProblems, testMode } from "@/lib/campaign/server";
+import { ifReady, listSendersForAdmin, mailSettings, sendingProblems, testMode } from "@/lib/campaign/server";
 import { TEST_KEY, type CampaignStatus } from "@/lib/campaign/store";
 import { db } from "@/lib/db";
 import { ContentPage, SetupNotice } from "@/components/admin/content-page";
@@ -35,14 +35,23 @@ async function Campaigns() {
   `);
   if (!rows) return <SetupNotice />;
   const { timeZone } = mailSettings();
+  const [problems, senders] = await Promise.all([sendingProblems(), listSendersForAdmin()]);
+  const activeCount = senders?.filter((s) => s.enabled).length ?? 0;
 
   return (
     <div className="flex flex-col gap-6">
-      <SendingNotice problems={sendingProblems()} />
+      <SendingNotice problems={problems} />
       {testMode() ? <p role="status" className="rounded-lg border bg-card p-4 text-sm">Test mode: every email goes to you, not to the leads.</p> : null}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-muted-foreground">“Sent” means the mail server accepted it.</p>
-        <div className="flex gap-2">
+        <p className="text-sm text-muted-foreground">
+          {activeCount > 0
+            ? `${activeCount} active sender account${activeCount === 1 ? "" : "s"} (auto-failover enabled). “Sent” means the mail server accepted it.`
+            : "“Sent” means the mail server accepted it."}
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <Link href="/admin/campaigns/senders" className={buttonVariants({ variant: "outline", className: "h-11 px-4 md:h-9" })}>
+            Sender accounts
+          </Link>
           <Link href="/admin/campaigns/suppressions" className={buttonVariants({ variant: "outline", className: "h-11 px-4 md:h-9" })}>
             Do not email
           </Link>
