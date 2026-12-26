@@ -18,7 +18,7 @@ const sample = z.object({
 export async function POST(req: Request) {
   const denied = await adminGuard(req);
   if (denied) return denied;
-  const raw = (await readJson(req)) as { subject?: unknown; body?: unknown; lead?: unknown } | undefined;
+  const raw = (await readJson(req)) as { subject?: unknown; body?: unknown; lead?: unknown; senderEmail?: unknown } | undefined;
   const lead = sample.safeParse(raw?.lead);
   if (!lead.success) return fail(422, "invalid", "Upload a file first, so the test has a real name and company.");
   const message = campaignMessageSchema({
@@ -35,7 +35,8 @@ export async function POST(req: Request) {
   if (!session) return fail(401, "unauthorized", "Sign in again.");
   const to = session.user.email;
   const { sender } = mailSettings();
-  const smtp = await activeSmtpConfig();
+  const preferred = typeof raw?.senderEmail === "string" ? raw.senderEmail : undefined;
+  const smtp = await activeSmtpConfig(preferred);
   if (!smtp.password && smtp.host !== "localhost") return fail(503, "not_configured", "Add a sender account (or set SMTP_PASSWORD).");
 
   try {

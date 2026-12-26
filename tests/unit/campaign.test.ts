@@ -73,6 +73,24 @@ test("message: HTML is escaped, no header injection, plain text and unsubscribe 
   assert.equal(m.headers["List-Unsubscribe-Post"], "List-Unsubscribe=One-Click");
 });
 
+test("message: URLs and markdown links are clickable while unsafe markup stays escaped", () => {
+  const m = buildMessage(
+    {
+      subject: "Apply now",
+      body: "Visit https://careers.sysvelop.com/roles/bd. Or www.sysvelop.com! Also [Apply here](https://careers.sysvelop.com).\nIgnore javascript:alert(1) and <script>x</script>.",
+    },
+    { name: "Ali", companyName: "Acme", email: "ali@acme.co" },
+    "tok",
+    sender,
+  );
+  assert.ok(m.html.includes('<a href="https://careers.sysvelop.com/roles/bd" target="_blank" rel="noopener noreferrer"'));
+  assert.ok(m.html.includes(">https://careers.sysvelop.com/roles/bd</a>."));
+  assert.ok(m.html.includes('<a href="https://www.sysvelop.com" target="_blank" rel="noopener noreferrer"'));
+  assert.ok(m.html.includes(">Apply here</a>"));
+  assert.ok(!m.html.includes('href="javascript:'));
+  assert.ok(m.html.includes("&lt;script&gt;x&lt;/script&gt;"));
+});
+
 test("CSV & message: optional email_subject and email_content columns override campaign template per lead", () => {
   const rows = parseCsv(
     [

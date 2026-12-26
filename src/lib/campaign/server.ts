@@ -111,15 +111,26 @@ export async function listSendersForAdmin(): Promise<AdminMailSender[] | null> {
   });
 }
 
-/** Returns SMTP config from the first enabled DB sender, or falls back to env SMTP. */
-export async function activeSmtpConfig() {
-  const rows = await ifReady(() => db()<SenderRow[]>`
-    select id, label, email, host, port, password_enc, daily_limit, enabled, position, cooldown_until, last_error
-    from mail_senders
-    where enabled = true
-    order by position asc, created_at asc
-    limit 1
-  `);
+/** Returns SMTP config for the preferred enabled DB sender, else first enabled DB sender, else env SMTP. */
+export async function activeSmtpConfig(preferredEmail?: string) {
+  const pref = preferredEmail?.trim().toLowerCase() ?? "";
+  const rows = await ifReady(() =>
+    pref
+      ? db()<SenderRow[]>`
+          select id, label, email, host, port, password_enc, daily_limit, enabled, position, cooldown_until, last_error
+          from mail_senders
+          where enabled = true
+          order by (case when lower(email) = ${pref} then 0 else 1 end), position asc, created_at asc
+          limit 1
+        `
+      : db()<SenderRow[]>`
+          select id, label, email, host, port, password_enc, daily_limit, enabled, position, cooldown_until, last_error
+          from mail_senders
+          where enabled = true
+          order by position asc, created_at asc
+          limit 1
+        `,
+  );
   if (rows && rows.length > 0) {
     try {
       const r = rows[0];

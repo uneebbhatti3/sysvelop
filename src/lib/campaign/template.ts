@@ -38,6 +38,44 @@ export function render(text: string, values: Values) {
 export const escapeHtml = (s: string) =>
   s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
+const LINK_PATTERN = /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>()]+|www\.[^\s<>()]+)/gi;
+
+/** Escapes text for HTML while turning safe http(s) URLs and markdown links into clickable anchors. */
+export function linkifyHtml(raw: string): string {
+  const parts: string[] = [];
+  let last = 0;
+
+  for (const match of raw.matchAll(LINK_PATTERN)) {
+    const start = match.index ?? 0;
+    if (start > last) {
+      parts.push(escapeHtml(raw.slice(last, start)).replace(/\n/g, "<br>"));
+    }
+
+    if (match[1] && match[2]) {
+      const label = match[1];
+      const href = match[2];
+      parts.push(
+        `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer" style="color:#003cff;text-decoration:underline">${escapeHtml(label)}</a>`,
+      );
+      last = start + match[0].length;
+    } else if (match[3]) {
+      const rawUrl = match[3];
+      const trimmed = rawUrl.replace(/[.,;:!?)]+$/, "");
+      const trailing = rawUrl.slice(trimmed.length);
+      const href = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+      parts.push(
+        `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer" style="color:#003cff;text-decoration:underline">${escapeHtml(trimmed)}</a>${escapeHtml(trailing)}`,
+      );
+      last = start + rawUrl.length;
+    }
+  }
+
+  if (last < raw.length) {
+    parts.push(escapeHtml(raw.slice(last)).replace(/\n/g, "<br>"));
+  }
+  return parts.join("");
+}
+
 export type Sender = { from: string; postalAddress: string; siteUrl: string };
 export type Message = {
   from: { name: string; address: string };
@@ -67,7 +105,7 @@ export function buildMessage(
   const text = [body, "", "--", `${emailCopy.footer} ${link}`, sender.postalAddress].join("\n").trim();
   const paragraphs = body
     .split(/\n{2,}/)
-    .map((p) => `<p>${escapeHtml(p).replace(/\n/g, "<br>")}</p>`)
+    .map((p) => `<p>${linkifyHtml(p)}</p>`)
     .join("");
   const footer = `<p style="color:#666;font-size:12px">${escapeHtml(emailCopy.footer)} <a href="${escapeHtml(link)}">${escapeHtml(link)}</a><br>${escapeHtml(sender.postalAddress)}</p>`;
 

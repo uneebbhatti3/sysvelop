@@ -43,10 +43,25 @@ const CONFIRM = {
   },
 };
 
-export function CampaignControls({ id, status, retryable, runHere }: { id: string; status: CampaignStatus; retryable: number; runHere: boolean }) {
+export function CampaignControls({
+  id,
+  status,
+  retryable,
+  runHere,
+  senderEmail = "",
+  senderOptions = [],
+}: {
+  id: string;
+  status: CampaignStatus;
+  retryable: number;
+  runHere: boolean;
+  senderEmail?: string;
+  senderOptions?: { email: string; label: string }[];
+}) {
   const router = useRouter();
   const [pending, startTransition] = React.useTransition();
   const [confirm, setConfirm] = React.useState<keyof typeof CONFIRM | null>(null);
+  const [selectedSender, setSelectedSender] = React.useState(senderEmail);
 
   // While a campaign is going out, this page asks the server to send what is due and keeps the
   // statuses current.
@@ -72,8 +87,38 @@ export function CampaignControls({ id, status, retryable, runHere }: { id: strin
     });
   };
 
+  const setSender = (nextEmail: string) => {
+    setSelectedSender(nextEmail);
+    startTransition(async () => {
+      const result = await callApi(`/api/admin/campaigns/${id}`, "PATCH", { action: "set_sender", senderEmail: nextEmail });
+      if (!result.ok) {
+        toast.error(result.message);
+        setSelectedSender(senderEmail);
+        return;
+      }
+      toast.success(nextEmail ? `Sending from ${nextEmail} (with auto-failover).` : "Switched to auto priority order.");
+      router.refresh();
+    });
+  };
+
   return (
-    <div className="flex flex-wrap gap-2">
+    <div className="flex flex-wrap items-center gap-2">
+      {(status === "SENDING" || status === "PAUSED") && senderOptions.length > 0 ? (
+        <select
+          aria-label="Send from"
+          disabled={pending}
+          value={selectedSender}
+          onChange={(e) => setSender(e.target.value)}
+          className="h-11 rounded-md border border-input bg-card px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:h-9"
+        >
+          <option value="">Auto (priority order)</option>
+          {senderOptions.map((s) => (
+            <option key={s.email} value={s.email}>
+              From: {s.email}
+            </option>
+          ))}
+        </select>
+      ) : null}
       {status === "SENDING" ? (
         <Button variant="outline" className={button} disabled={pending} onClick={() => run("pause")}>
           Pause

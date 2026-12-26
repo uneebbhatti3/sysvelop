@@ -41,13 +41,13 @@ export async function lookupEmails(sql: Sql, emails: string[]) {
 /** Queues one row per lead. The same requestKey always gives back the same campaign. */
 export async function createCampaign(
   sql: Sql,
-  c: { requestKey: string; name: string; subject: string; body: string; leads: Lead[] },
+  c: { requestKey: string; name: string; subject: string; body: string; senderEmail?: string; leads: Lead[] },
 ): Promise<string> {
   return sql.begin(async (tx) => {
     const t = tx as unknown as Sql;
     const [made] = await t<{ id: string }[]>`
-      insert into campaigns (id, request_key, name, subject, body)
-      values (${newId()}, ${c.requestKey}, ${c.name}, ${c.subject}, ${c.body})
+      insert into campaigns (id, request_key, name, subject, body, sender_email)
+      values (${newId()}, ${c.requestKey}, ${c.name}, ${c.subject}, ${c.body}, ${c.senderEmail ?? ""})
       on conflict (request_key) do nothing
       returning id
     `;
@@ -231,10 +231,17 @@ export async function tick(sql: Sql, o: TickOptions): Promise<TickResult> {
   }
   const stop = (stopped: TickResult["stopped"]) => ({ sent, stopped });
 
-  async function pickSender(): Promise<SenderAccount | null> {
+  async function pickSender(preferredEmail = ""): Promise<SenderAccount | null> {
     if (!multiSenders) return null;
     const nowMs = Date.now();
-    for (const s of multiSenders) {
+    const pref = preferredEmail.trim().toLowerCase();
+    const ordered = pref
+      ? [
+          ...multiSenders.filter((s) => s.email.toLowerCase() === pref),
+          ...multiSenders.filter((s) => s.email.toLowerCase() !== pref),
+        ]
+      : multiSenders;
+    for (const s of ordered) {
       if ((cooldowns.get(s.id) ?? 0) > nowMs) continue;
       if (s.dailyLimit > 0) {
         const [{ used }] = await sql<{ used: number }[]>`
@@ -281,7 +288,13 @@ export async function tick(sql: Sql, o: TickOptions): Promise<TickResult> {
 
       let activeSender: SenderAccount | null = null;
       if (multiSenders) {
-        activeSender = await pickSender();
+        const [nextCamp] = await sql<{ sender_email: string }[]>`
+          select c.sender_email from campaign_recipients r join campaigns c on c.id = r.campaign_id
+          where r.status = 'PENDING' and c.status = 'SENDING' and ${mine(sql, o, "c.request_key")}
+          order by c.created_at, r.position
+          limit 1
+        `;
+        activeSender = await pickSender(nextCamp?.sender_email ?? "");
         if (!activeSender) return stop("cap");
       }
 

@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { requireAdmin } from "@/lib/auth";
 import { CAMPAIGN_LABELS, RECIPIENT_LABELS, dateTime } from "@/lib/campaign/labels";
-import { ifReady, mailSettings, sendingProblems, testMode } from "@/lib/campaign/server";
+import { ifReady, listSendersForAdmin, mailSettings, sendingProblems, testMode } from "@/lib/campaign/server";
 import { TEST_KEY, isMaybeSent, type CampaignStatus, type RecipientStatus } from "@/lib/campaign/store";
 import { db } from "@/lib/db";
 import { ID_PATTERN } from "@/lib/id";
@@ -30,8 +30,8 @@ async function Campaign({ params }: Pick<PageProps<"/admin/campaigns/[id]">, "pa
 
   const found = await ifReady(async () => {
     const sql = db();
-    const [campaign] = await sql<{ name: string; subject: string; body: string; status: CampaignStatus; note: string; request_key: string }[]>`
-      select name, subject, body, status::text as status, note, request_key from campaigns where id = ${id}
+    const [campaign] = await sql<{ name: string; subject: string; body: string; status: CampaignStatus; sender_email: string; note: string; request_key: string }[]>`
+      select name, subject, body, status::text as status, sender_email, note, request_key from campaigns where id = ${id}
     `;
     // shortcut: the whole list on one page; a campaign holds 2,000 rows at most.
     const recipients = await sql<Recipient[]>`
@@ -45,6 +45,8 @@ async function Campaign({ params }: Pick<PageProps<"/admin/campaigns/[id]">, "pa
   if (!campaign) notFound();
 
   const { timeZone } = mailSettings();
+  const allSenders = await listSendersForAdmin();
+  const senderOptions = (allSenders ?? []).filter((s) => s.enabled).map((s) => ({ email: s.email, label: s.label }));
   const isTest = campaign.request_key.startsWith(TEST_KEY);
   // This server sends only the kind of campaign its mode matches.
   const runHere = isTest === testMode();
@@ -84,7 +86,14 @@ async function Campaign({ params }: Pick<PageProps<"/admin/campaigns/[id]">, "pa
         </dl>
       </div>
 
-      <CampaignControls id={id} runHere={runHere} status={campaign.status} retryable={recipients.filter((r) => r.status === "FAILED" && !isMaybeSent(r.error)).length} />
+      <CampaignControls
+        id={id}
+        runHere={runHere}
+        status={campaign.status}
+        senderEmail={campaign.sender_email}
+        senderOptions={senderOptions}
+        retryable={recipients.filter((r) => r.status === "FAILED" && !isMaybeSent(r.error)).length}
+      />
 
       <details className="rounded-lg border bg-card p-4 text-sm">
         <summary className="cursor-pointer font-medium">Message</summary>

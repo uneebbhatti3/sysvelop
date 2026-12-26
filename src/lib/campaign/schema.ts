@@ -39,6 +39,7 @@ export const templateSchema = z.object({
 export const createSchema = uploadSchema.extend({
   requestKey: z.uuid(),
   name: line(80, "Name the campaign (up to 80 characters)."),
+  senderEmail: z.string().trim().toLowerCase().max(254).optional().default(""),
   testProof: z.string().max(100).optional(),
   consent: z.literal(true, "Confirm that these recipients agreed to be contacted."),
 });

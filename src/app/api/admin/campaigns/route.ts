@@ -46,7 +46,14 @@ export async function POST(req: Request) {
       if (contentFaults.length) return fail(422, "invalid", `Row ${lead.row}: ${contentFaults[0]}`);
     }
 
-    const id = await createCampaign(sql, { requestKey, name, subject: message.data.subject, body: message.data.body, leads: review.valid });
+    const id = await createCampaign(sql, {
+      requestKey,
+      name,
+      subject: message.data.subject,
+      body: message.data.body,
+      senderEmail: parsed.data.senderEmail,
+      leads: review.valid,
+    });
     const redirectTo = isTest ? session?.user.email : undefined;
     after(async () => {
       try {

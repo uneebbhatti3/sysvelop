@@ -42,12 +42,14 @@ const complete = (m: Mapping) => FIELDS.every((f) => m[f] >= 0);
 export function CampaignEditor({
   templates,
   sender,
+  senderOptions = [],
   adminEmail,
   problems,
   testMode,
 }: {
   templates: Template[];
   sender: Sender;
+  senderOptions?: { email: string; label: string }[];
   adminEmail: string;
   problems: string[];
   testMode: boolean;
@@ -67,6 +69,7 @@ export function CampaignEditor({
   // The server's proof that this exact subject and message were tested.
   const [tested, setTested] = React.useState<{ subject: string; body: string; proof: string } | null>(null);
   const [name, setName] = React.useState("");
+  const [selectedSender, setSelectedSender] = React.useState("");
   const [consent, setConsent] = React.useState(false);
   const [requestKey, setRequestKey] = React.useState<string | null>(null);
   const [error, setError] = React.useState("");
@@ -176,9 +179,10 @@ export function CampaignEditor({
   const faults = [...templateFaults, ...contentFaults];
   const ready = written && !faults.length;
   const canSaveTemplate = ready && Boolean(subject.trim() && body.trim());
+  const effectiveFrom = selectedSender || sender.from;
   const preview =
     ready && lead
-      ? buildMessage({ subject, body }, lead, "test", { ...sender, postalAddress: sender.postalAddress || "[Postal address not set yet]" })
+      ? buildMessage({ subject, body }, lead, "test", { ...sender, from: effectiveFrom, postalAddress: sender.postalAddress || "[Postal address not set yet]" })
       : null;
   const proof = tested && tested.subject === subject && tested.body === body ? tested.proof : null;
 
@@ -192,7 +196,7 @@ export function CampaignEditor({
   const sendTest = () =>
     startTransition(async () => {
       setError("");
-      const result = await callApi<{ to: string; proof: string }>(`${API}/test`, "POST", { subject, body, lead });
+      const result = await callApi<{ to: string; proof: string }>(`${API}/test`, "POST", { subject, body, lead, senderEmail: selectedSender });
       if (!result.ok) return setError(result.message);
       setTested({ subject, body, proof: result.data.proof });
       toast.success(`Test sent to ${result.data.to}`);
@@ -204,6 +208,7 @@ export function CampaignEditor({
       const result = await callApi<{ id: string }>(API, "POST", {
         requestKey,
         name,
+        senderEmail: selectedSender,
         csv: upload.csv,
         mapping,
         subject,
@@ -427,6 +432,26 @@ export function CampaignEditor({
         <Field label="Campaign name" hint="Only you see this.">
           {(props) => <Input {...props} maxLength={80} value={name} onChange={(e) => setName(e.target.value)} className={input} />}
         </Field>
+        {senderOptions.length > 0 ? (
+          <Field label="Send from" hint="If this mailbox reaches its limit, sending automatically switches to the next active account.">
+            {(props) => (
+              <select
+                {...props}
+                value={selectedSender}
+                onChange={(e) => setSelectedSender(e.target.value)}
+                className="h-11 w-full rounded-md border border-input bg-card px-2.5 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:h-9 md:text-sm"
+              >
+                <option value="">Auto (priority order with failover)</option>
+                {senderOptions.map((s) => (
+                  <option key={s.email} value={s.email}>
+                    {s.email}
+                    {s.label ? ` (${s.label})` : ""}
+                  </option>
+                ))}
+              </select>
+            )}
+          </Field>
+        ) : null}
         <div className="flex flex-wrap gap-2">
           <Button type="button" variant="outline" className={button} disabled={pending || !ready || !lead} onClick={sendTest}>
             Send test to myself
@@ -464,7 +489,7 @@ export function CampaignEditor({
           <AlertDialogHeader>
             <AlertDialogTitle>Send this campaign?</AlertDialogTitle>
             <AlertDialogDescription>
-              From {sender.from} to {leads.length} {leads.length === 1 ? "person" : "people"}, one email each.
+              From {effectiveFrom} to {leads.length} {leads.length === 1 ? "person" : "people"}, one email each.
               {testMode ? ` Test mode: all of them are delivered to ${adminEmail} instead.` : null}
             </AlertDialogDescription>
           </AlertDialogHeader>

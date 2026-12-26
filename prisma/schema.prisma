@@ -337,6 +337,8 @@ model Campaign {
   subject    String              @db.VarChar(200)
   body       String
   status     CampaignStatus      @default(SENDING)
+  // Preferred sender email for this campaign (empty = priority order with failover).
+  senderEmail String             @default("") @map("sender_email") @db.VarChar(254)
   // Why it was paused.
   note       String              @default("")
   createdAt  DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
